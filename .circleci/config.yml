@@ -26,6 +26,9 @@ jobs:
           paths:
             - node_modules
       - run:
+          name: Build React app for testing
+          command: PUBLIC_URL=/ npm run build
+      - run:
           name: Run Playwright e2e tests
           command: npx playwright test
       - store_artifacts:
