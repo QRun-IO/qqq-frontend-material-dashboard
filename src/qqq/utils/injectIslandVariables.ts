@@ -55,11 +55,11 @@ export function injectIslandVariables(theme?: QThemeMetaData): void
    else
    {
       document.body.classList.remove("qqq-themed");
-      return; // No theme = no CSS variables injected. CSS uses fallback values.
    }
 
    /////////////////////////////////////////////////////////////////////////////
    // Merge with defaults, filtering out undefined values                     //
+   // Always set CSS variables from DEFAULT_THEME so colors are consistent.  //
    /////////////////////////////////////////////////////////////////////////////
    const definedValues: Partial<QThemeMetaData> = {};
    if (theme)

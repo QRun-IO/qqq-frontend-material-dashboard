@@ -104,11 +104,10 @@ export const DEFAULT_THEME: QThemeMetaData = {
    typographyBody2LetterSpacing: "0.01071em",
    typographyBody2TextTransform: "none",
 
-   // Typography - Button
+   // Typography - Button (letterSpacing intentionally omitted to avoid button wrapping)
    typographyButtonFontSize: "0.875rem",
    typographyButtonFontWeight: 500,
    typographyButtonLineHeight: 1.75,
-   typographyButtonLetterSpacing: "0.02857em",
    typographyButtonTextTransform: "uppercase",
 
    // Typography - Caption
@@ -119,7 +118,7 @@ export const DEFAULT_THEME: QThemeMetaData = {
    typographyCaptionTextTransform: "none",
 
    // Sizing
-   borderRadius: "4px",
+   borderRadius: "8px",
    density: "normal",
 
    // Branded Header Bar (disabled by default)

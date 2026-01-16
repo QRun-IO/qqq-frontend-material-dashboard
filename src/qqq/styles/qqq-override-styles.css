@@ -1030,32 +1030,32 @@ input[type="search"]::-webkit-search-results-decoration
 
 /*****************************************************************************
  ** Button theming - uses CSS variables from QThemeMetaData
- ** NOT scoped to .qqq-themed to match develop behavior (applies to all apps)
+ ** Scoped to .qqq-themed to avoid affecting unthemed apps
  *****************************************************************************/
-.MuiButton-root
+.qqq-themed .MuiButton-root
 {
    font-weight: var(--qqq-typography-button-font-weight, 500) !important;
 }
 
-.MuiButton-containedPrimary
+.qqq-themed .MuiButton-containedPrimary
 {
-   background-color: var(--qqq-primary-color, #0062FF) !important;
+   background-color: var(--qqq-primary-color) !important;
 }
 
-.MuiButton-containedSecondary
+.qqq-themed .MuiButton-containedSecondary
 {
-   background-color: var(--qqq-secondary-color, #7b809a) !important;
+   background-color: var(--qqq-secondary-color) !important;
 }
 
-.MuiButton-outlinedPrimary
+.qqq-themed .MuiButton-outlinedPrimary
 {
-   border-color: var(--qqq-primary-color, #0062FF) !important;
-   color: var(--qqq-primary-color, #0062FF) !important;
+   border-color: var(--qqq-primary-color) !important;
+   color: var(--qqq-primary-color) !important;
 }
 
-.MuiButton-textPrimary
+.qqq-themed .MuiButton-textPrimary
 {
-   color: var(--qqq-primary-color, #0062FF) !important;
+   color: var(--qqq-primary-color) !important;
 }
 
 /*****************************************************************************

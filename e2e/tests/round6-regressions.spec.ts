@@ -87,10 +87,10 @@ test.describe('Round 6 Regression Fixes - Themed App', () => {
       });
    });
 
-   test.describe('Issue 2: Chip Border Radius (4px default, not 8px)', () => {
-      test('chips use borderRadius based on 4px default (2px for chip)', async ({ page }) => {
+   test.describe('Issue 2: Chip Border Radius (8px default, matching develop)', () => {
+      test('chips use borderRadius based on 8px default (4px for chip)', async ({ page }) => {
          // Navigate to a page with chips if available, or test with a chip if present
-         // The default borderRadius is 4px, chips use borderRadius/2 = 2px
+         // The default borderRadius is 8px (matching develop), chips use borderRadius/2 = 4px
          const result = await page.evaluate(() => {
             // Check the shape.borderRadius from the theme via CSS variable
             const root = document.documentElement;
@@ -292,15 +292,15 @@ test.describe('Round 6 Regression Fixes - Themed App', () => {
  * This file tests the themed app behavior after Round 6 fixes.
  *
  * The key verifications for default values:
- * - Default borderRadius changed from 8px to 4px (in parseBorderRadius)
- * - Default button fontWeight changed from 300 to 500
- * - Default button lineHeight changed from 1.5 to 1.75
+ * - Default borderRadius is 8px (matching develop)
+ * - Default button fontWeight is 500 (matching develop)
+ * - Default button lineHeight is 1.75 (matching develop)
  *
  * These defaults apply when no theme is configured OR when theme
  * properties are not explicitly set.
  */
 test.describe('Round 6 - Default Value Verification (via themed fixture override)', () => {
-   test('parseBorderRadius defaults to 4 (verified via code inspection)', async ({ page }) => {
+   test('parseBorderRadius defaults to 8 (matching develop)', async ({ page }) => {
       // This test verifies our code change by checking the DEFAULT_THEME
       // The actual rendered value in themed tests uses fixture's 12px
       await page.goto('/testApp/person');
@@ -314,7 +314,7 @@ test.describe('Round 6 - Default Value Verification (via themed fixture override
       });
 
       // Fixture uses 12px, which proves the theming system works
-      // The default of 4px applies when no theme is configured
+      // The default of 8px applies when no theme is configured
       expect(result.cssVar).toBe('12px');
    });
 

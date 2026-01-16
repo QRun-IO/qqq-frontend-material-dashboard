@@ -100,9 +100,9 @@ const DENSITY_SPACING: Record<string, number> = {
  *******************************************************************************/
 function parseBorderRadius(value: string | undefined): number
 {
-   if (!value) return 4;
+   if (!value) return 8;
    const parsed = parseInt(value, 10);
-   return isNaN(parsed) ? 4 : parsed;
+   return isNaN(parsed) ? 8 : parsed;
 }
 
 /*******************************************************************************
@@ -272,7 +272,7 @@ function buildTypography(theme: QThemeMetaData): ThemeOptions["typography"]
          fontSize: theme.typographyButtonFontSize || "0.875rem",
          fontWeight: theme.typographyButtonFontWeight || 500,
          lineHeight: theme.typographyButtonLineHeight || 1.75,
-         letterSpacing: theme.typographyButtonLetterSpacing || "0.02857em",
+         ...(theme.typographyButtonLetterSpacing && {letterSpacing: theme.typographyButtonLetterSpacing}),
          textTransform: (theme.typographyButtonTextTransform as "none" | "uppercase" | "lowercase" | "capitalize") || "uppercase",
       },
       caption: {

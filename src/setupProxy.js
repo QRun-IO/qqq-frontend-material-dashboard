@@ -43,6 +43,7 @@ module.exports = function (app)
       });
    }
 
+   app.use("/.well-known/*", getRequestHandler());
    app.use("/data/*/export/*", getRequestHandler());
    app.use("/download/*", getRequestHandler());
    app.use("/metaData", getRequestHandler());
