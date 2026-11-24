@@ -22,8 +22,6 @@ package com.kingsrook.qqq.frontend.materialdashboard.seleniumwithqapplication.te
 
 
 import java.io.Serializable;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -66,7 +64,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 /*******************************************************************************
  ** A field that is not editable is one a person may not set: the record screens
  ** show it read-only (or not at all, for a new record), and send no value for
- ** it - on an edit, on a create or on a copy.
+ ** it - on an edit, on a create or on a copy.  (A create that would have to be
+ ** given a value for such a field is refused: see
+ ** {@link NonEditableFieldsRefusedCreateIT}.)
  **
  ** The table here is written to by a backend that holds a person's save to that:
  ** a save that sets a field that is not editable is refused as a whole, with a
@@ -285,7 +285,9 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
     ** A copy has no input for the status, and does not send the status, the key or
     ** the dates of the record it was made from: so it is stored (a copy that
     ** carries the shipped order's status is refused), with the backend's own
-    ** status for a new order.
+    ** status for a new order.  The form says that the status was not copied - and
+    ** says nothing of the key and the dates, which a new record never has from
+    ** another.
     *******************************************************************************/
    @Test
    void testACopySendsOnlyWhatAPersonMaySet() throws QException
@@ -297,6 +299,8 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"status\"]");
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"id\"]");
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"createDate\"]");
+      qfmdSeleniumLib.waitForAlert("Not copied, because it is not editable: Status.");
+      qSeleniumLib.waitForSelectorContainingToNotExist(".MuiAlert-root", "Date");
 
       startNotingWhatSavesSend();
       qfmdSeleniumLib.inputTextField("customer", " Again");
@@ -330,32 +334,6 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
 
       assertEquals(List.of("POST /data/order: customer,notes"), whatSavesSent());
       assertEquals("NEW", getOrder(SHIPPED_ORDER_ID + 1).getValueString("status"));
-   }
-
-
-
-   /*******************************************************************************
-    ** A link that opens a create with a value for the status: the value is not
-    ** used, the form says so before anything is saved, and the save goes through
-    ** without it (a create that carries it is refused).
-    *******************************************************************************/
-   @Test
-   void testAValueGivenToACreateForAFieldThatIsNotEditableIsNotUsedAndTheFormSaysSo() throws QException
-   {
-      String defaultValues = URLEncoder.encode("{\"customer\":\"Globex\",\"status\":\"SHIPPED\"}", StandardCharsets.UTF_8).replace("+", "%20");
-      qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(TABLE_PATH + "/create#/defaultValues=" + defaultValues, "Creating New Order");
-
-      qfmdSeleniumLib.waitForAlert("Status is not editable, so the value that was given for it is not used.");
-      assertEquals("Globex", qfmdSeleniumLib.inputTextField("customer").getAttribute("value"));
-
-      startNotingWhatSavesSend();
-      qfmdSeleniumLib.clickSaveButton();
-      qfmdSeleniumLib.waitForAlert("Order successfully created");
-
-      assertEquals(List.of("POST /data/order: customer,notes"), whatSavesSent());
-      QRecord created = getOrder(SHIPPED_ORDER_ID + 1);
-      assertEquals("Globex", created.getValueString("customer"));
-      assertEquals("NEW", created.getValueString("status"));
    }
 
 

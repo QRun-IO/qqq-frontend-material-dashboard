@@ -48,7 +48,7 @@ import CronUIWidget from "qqq/components/widgets/misc/CronUIWidget";
 import DynamicFormWidget from "qqq/components/widgets/misc/DynamicFormWidget";
 import FilterAndColumnsSetupWidget from "qqq/components/widgets/misc/FilterAndColumnsSetupWidget";
 import PivotTableSetupWidget from "qqq/components/widgets/misc/PivotTableSetupWidget";
-import RecordGridWidget, {ChildRecordListData} from "qqq/components/widgets/misc/RecordGridWidget";
+import RecordGridWidget, {ChildRecordListData, getChildTableMetaDataFromWidgetData} from "qqq/components/widgets/misc/RecordGridWidget";
 import RowBuilderWidget from "qqq/components/widgets/misc/RowBuilderWidget";
 import {FieldRule, FieldRuleAction, FieldRuleTrigger} from "qqq/models/fields/FieldRules";
 import HtmlUtils from "qqq/utils/HtmlUtils";
@@ -192,6 +192,18 @@ function EntityForm(props: Props): JSX.Element
     *******************************************************************************/
    function openAddChildRecord(name: string, widgetData: any)
    {
+      ///////////////////////////////////////////////////////////////////////////////////////////////////
+      // the add is not offered where it is refused - but what it is refused for can have changed      //
+      // since it was drawn (a value of this form that a new child is given), so look again, and say.  //
+      ///////////////////////////////////////////////////////////////////////////////////////////////////
+      const refusedReason = getReasonAddChildRecordIsRefused(widgetData);
+      if (refusedReason)
+      {
+         setAlertContent(refusedReason);
+         scrollToTopToShowAlert();
+         return;
+      }
+
       let defaultValues = widgetData.defaultValuesForNewChildRecords || {};
 
       let disabledFields = widgetData.disabledFieldsForNewChildRecords;
@@ -213,6 +225,34 @@ function EntityForm(props: Props): JSX.Element
       }
 
       doOpenEditChildForm(name, widgetData.childTableMetaData, null, defaultValues, disabledFields);
+   }
+
+
+   /*******************************************************************************
+    ** why a child record cannot be added to a child record list of this form, or
+    ** null if it can be.
+    **
+    ** a child that is added here is sent with this record, with what a person may
+    ** set.  the field that joins it to this record is set by the backend, so it may
+    ** be not editable.  any other value that the new child is given from this
+    ** record is the child's to carry - and it cannot carry one for a field that is
+    ** not editable: it would be saved without it.
+    *******************************************************************************/
+   function getReasonAddChildRecordIsRefused(widgetData: any): string
+   {
+      const fromParentFields: { [childField: string]: string } = widgetData?.defaultValuesForNewChildRecordsFromParentFields;
+      if (!fromParentFields || !(widgetData.childFrontendTableMetaData || widgetData.childTableMetaData))
+      {
+         return (null);
+      }
+
+      const valuesFromThisRecord: { [childField: string]: any } = {};
+      for (let childField in fromParentFields)
+      {
+         valuesFromThisRecord[childField] = formValues[fromParentFields[childField]];
+      }
+
+      return (NonEditableFieldUtils.getReasonCreateIsRefused(getChildTableMetaDataFromWidgetData(widgetData), valuesFromThisRecord));
    }
 
 
@@ -510,6 +550,7 @@ function EntityForm(props: Props): JSX.Element
             allowRecordEdit
             allowRecordDelete
             addNewRecordCallback={() => openAddChildRecord(widgetMetaData.name, widgetData)}
+            addNewRecordRefusedReason={() => getReasonAddChildRecordIsRefused(widgetData)}
             editRecordCallback={(rowIndex) => openEditChildRecord(widgetMetaData.name, widgetData, rowIndex)}
             deleteRecordCallback={(rowIndex) => deleteChildRecord(widgetMetaData.name, widgetData, rowIndex)}
          />);
@@ -955,6 +996,14 @@ function EntityForm(props: Props): JSX.Element
             /////////////////////////////////////////////////////////////////////////////////////////
             let record: QRecord = null;
             let defaultDisplayValues = new Map<string, string>();
+
+            //////////////////////////////////////////////////////////////////////////////////////////////////
+            // why this form cannot make the record it was opened for, if it cannot: it would have to carry //
+            // a value for a field that is not editable.  it then says so, in place of its inputs, and      //
+            // nothing is saved - rather than a record being saved without that value.                      //
+            //////////////////////////////////////////////////////////////////////////////////////////////////
+            let refusedReason: string = null;
+
             if (props.id !== null)
             {
                record = await qController.get(tableName, props.id);
@@ -975,8 +1024,19 @@ function EntityForm(props: Props): JSX.Element
                   // a copy starts from the values a person may set - not the key of the record it is made //
                   // from, nor that record's values for fields that are not editable (its dates, whatever  //
                   // the backend decides): those are not on the form, and the new record gets its own.     //
+                  //                                                                                       //
+                  // what is not copied that way is said: a copy that cannot be saved without such a value //
+                  // (the field is required) is refused; for any other, the form names what the copy does  //
+                  // not have (e.g., the record that the original belongs to).                             //
                   ///////////////////////////////////////////////////////////////////////////////////////////
                   Object.assign(initialValues, NonEditableFieldUtils.getValuesForCopy(tableMetaData, record.values));
+
+                  refusedReason = NonEditableFieldUtils.getReasonCopyIsRefused(tableMetaData, record.values);
+                  const noticeOfValuesNotCopied = NonEditableFieldUtils.getNoticeOfValuesNotCopied(tableMetaData, record.values);
+                  if (noticeOfValuesNotCopied)
+                  {
+                     setWarningContent(noticeOfValuesNotCopied);
+                  }
                }
                else
                {
@@ -1018,21 +1078,24 @@ function EntityForm(props: Props): JSX.Element
                // if default values were supplied for a new record, then populate initialValues, for formik. //
                //                                                                                            //
                // but not for a field that is not editable: it is not on this form, and this form does not   //
-               // send a value for it.  its own default is the backend's to apply; a value that was given    //
-               // for it (in a link, or by the screen that opened this form) is not used, and we say so.     //
+               // send a value for it.  its own default is the backend's to apply.  a value that was given   //
+               // for it (in a link, or by the screen that opened this form - e.g., the key of the record    //
+               // that a child is added under) is one this create would have to carry, and cannot: so the    //
+               // create is refused, with the reason, and nothing is saved.                                  //
                // (a form that hands its values back to the form that opened it - a child record's - keeps   //
-               // them all: that form needs the row whole, e.g., its key, and decides what is sent.)         //
+               // them all: that form needs the row whole, e.g., its key, and decides what is sent - and it  //
+               // is the one that does not offer the add of a child it could not send whole.)                //
                ////////////////////////////////////////////////////////////////////////////////////////////////
-               const labelsOfFieldsWhoseGivenValueIsNotUsed: string[] = [];
+               if (!props.onSubmitCallback)
+               {
+                  refusedReason = NonEditableFieldUtils.getReasonCreateIsRefused(tableMetaData, defaultValues);
+               }
+
                for (let fieldName of tableMetaData.fields.keys())
                {
                   const fieldMetaData = tableMetaData.fields.get(fieldName);
-                  if (!fieldMetaData.isEditable && !props.onSubmitCallback)
+                  if (NonEditableFieldUtils.isNotEditable(fieldMetaData) && !props.onSubmitCallback)
                   {
-                     if (defaultValues && defaultValues[fieldName])
-                     {
-                        labelsOfFieldsWhoseGivenValueIsNotUsed.push(fieldMetaData.label ?? fieldName);
-                     }
                      continue;
                   }
 
@@ -1043,13 +1106,6 @@ function EntityForm(props: Props): JSX.Element
                   }
                }
 
-               if (labelsOfFieldsWhoseGivenValueIsNotUsed.length > 0)
-               {
-                  setWarningContent(labelsOfFieldsWhoseGivenValueIsNotUsed.length == 1
-                     ? `${labelsOfFieldsWhoseGivenValueIsNotUsed[0]} is not editable, so the value that was given for it is not used.`
-                     : `${labelsOfFieldsWhoseGivenValueIsNotUsed.join(", ")} are not editable, so the values that were given for them are not used.`);
-               }
-
                /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
                // do a second loop, this time looking up display-values for any possible-value fields with a default value                    //
                // do it in a second loop, to pass in all the other values (from initialValues), in case there's a PVS filter that needs them. //
@@ -1057,7 +1113,7 @@ function EntityForm(props: Props): JSX.Element
                for (let fieldName of tableMetaData.fields.keys())
                {
                   const fieldMetaData = tableMetaData.fields.get(fieldName);
-                  if (!fieldMetaData.isEditable && !props.onSubmitCallback)
+                  if (NonEditableFieldUtils.isNotEditable(fieldMetaData) && !props.onSubmitCallback)
                   {
                      continue;
                   }
@@ -1124,6 +1180,10 @@ function EntityForm(props: Props): JSX.Element
                else if (!tableMetaData.insertPermission)
                {
                   setNotAllowedError(`You do not have permission to create ${tableMetaData.label} records`);
+               }
+               else if (refusedReason)
+               {
+                  setNotAllowedError(refusedReason);
                }
             }
             else
