@@ -22,6 +22,7 @@ package com.kingsrook.qqq.frontend.materialdashboard.seleniumwithqapplication.te
 
 
 import java.io.Serializable;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -83,6 +84,10 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
    private static final String TABLE_PATH = "/peopleApp/greetingsApp/" + TABLE_NAME;
 
    private static final Integer SHIPPED_ORDER_ID = 1;
+   private static final Integer NEW_ORDER_ID     = 2;
+   private static final Integer NEXT_ORDER_ID    = 3;
+
+   private static final Instant DUE_DATE_OF_THE_NEW_ORDER = Instant.parse("2026-03-04T15:30:00Z");
 
 
 
@@ -99,11 +104,12 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
          .withField(new QFieldMetaData("id", QFieldType.INTEGER).withIsEditable(false))
          .withField(new QFieldMetaData("customer", QFieldType.STRING).withIsRequired(true))
          .withField(new QFieldMetaData("notes", QFieldType.STRING))
+         .withField(new QFieldMetaData("dueDate", QFieldType.DATE_TIME))
          .withField(new QFieldMetaData("status", QFieldType.STRING).withIsEditable(false).withDefaultValue("NEW"))
          .withField(new QFieldMetaData("createDate", QFieldType.DATE_TIME).withIsEditable(false))
          .withField(new QFieldMetaData("modifyDate", QFieldType.DATE_TIME).withIsEditable(false))
          .withSection(new QFieldSection("identity", new QIcon(), Tier.T1, List.of("id", "customer")))
-         .withSection(new QFieldSection("data", new QIcon(), Tier.T2, List.of("notes", "status")))
+         .withSection(new QFieldSection("data", new QIcon(), Tier.T2, List.of("notes", "dueDate", "status")))
          .withSection(new QFieldSection("dates", new QIcon(), Tier.T3, List.of("createDate", "modifyDate")))
          .withPrimaryKeyField("id")
          .withRecordLabelFormatAndFields("%s", "customer")
@@ -117,8 +123,9 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
 
 
    /***************************************************************************
-    * One order that was shipped a while ago (stored by the system, which may
-    * set any field).
+    * One order that was shipped a while ago, and one that is new: its status
+    * is the status's own default (stored by the system, which may set any
+    * field).
     ***************************************************************************/
    @Override
    protected void setupTestData() throws QException
@@ -126,7 +133,8 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
       HoldsAPersonsSaveToWhatIsEditable.reset();
       HoldsAPersonsSaveToWhatIsEditable.isOn = false;
       new InsertAction().execute(new InsertInput(TABLE_NAME).withRecords(List.of(
-         new QRecord().withValue("id", SHIPPED_ORDER_ID).withValue("customer", "Acme").withValue("notes", "Fragile").withValue("status", "SHIPPED")
+         new QRecord().withValue("id", SHIPPED_ORDER_ID).withValue("customer", "Acme").withValue("notes", "Fragile").withValue("status", "SHIPPED"),
+         new QRecord().withValue("id", NEW_ORDER_ID).withValue("customer", "Initech").withValue("notes", "Urgent").withValue("status", "NEW").withValue("dueDate", DUE_DATE_OF_THE_NEW_ORDER)
       )));
       HoldsAPersonsSaveToWhatIsEditable.isOn = true;
    }
@@ -255,7 +263,8 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
    /*******************************************************************************
     ** An edit shows the status read-only, with its value, and sends only what a
     ** person may set - not the record whole: so it is stored, and the status, the
-    ** key and the dates are not among what was sent (the key is in the path).
+    ** key and the dates are not among what was sent (the key is in the path).  A
+    ** field a person may set is sent empty when it is empty (the due date).
     *******************************************************************************/
    @Test
    void testAnEditShowsWhatIsNotEditableReadOnlyAndDoesNotSendIt() throws QException
@@ -272,7 +281,7 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
       qfmdSeleniumLib.clickSaveButton();
       qfmdSeleniumLib.waitForAlert("Order successfully updated");
 
-      assertEquals(List.of("PUT /data/order/1: customer,notes"), whatSavesSent());
+      assertEquals(List.of("PUT /data/order/1: customer,dueDate,notes"), whatSavesSent());
 
       QRecord stored = getOrder(SHIPPED_ORDER_ID);
       assertEquals("Fragile, this side up", stored.getValueString("notes"));
@@ -282,37 +291,57 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
 
 
    /*******************************************************************************
-    ** A copy has no input for the status, and does not send the status, the key or
-    ** the dates of the record it was made from: so it is stored (a copy that
-    ** carries the shipped order's status is refused), with the backend's own
-    ** status for a new order.  The form says that the status was not copied - and
-    ** says nothing of the key and the dates, which a new record never has from
-    ** another.
+    ** A copy of a record whose fields that are not editable hold nothing but their
+    ** own defaults (the new order: its status is the default) works.  It has no
+    ** input for the status, and does not send the status, the key or the dates of
+    ** the record it was made from - and is not refused for the key and the dates,
+    ** which a new record never has from another.  It does send what a person may
+    ** set and did not touch: a date-time among it, which is stored with the copy.
     *******************************************************************************/
    @Test
    void testACopySendsOnlyWhatAPersonMaySet() throws QException
    {
-      qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(TABLE_PATH + "/" + SHIPPED_ORDER_ID + "/copy", "Copy Order: Acme");
+      qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(TABLE_PATH + "/" + NEW_ORDER_ID + "/copy", "Copy Order: Initech");
 
-      assertEquals("Acme", qfmdSeleniumLib.inputTextField("customer").getAttribute("value"));
-      assertEquals("Fragile", qfmdSeleniumLib.inputTextField("notes").getAttribute("value"));
+      assertEquals("Initech", qfmdSeleniumLib.inputTextField("customer").getAttribute("value"));
+      assertEquals("Urgent", qfmdSeleniumLib.inputTextField("notes").getAttribute("value"));
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"status\"]");
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"id\"]");
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"createDate\"]");
-      qfmdSeleniumLib.waitForAlert("Not copied, because it is not editable: Status.");
-      qSeleniumLib.waitForSelectorContainingToNotExist(".MuiAlert-root", "Date");
+      qSeleniumLib.waitForSelectorToNotExist(".MuiAlert-root");
 
       startNotingWhatSavesSend();
       qfmdSeleniumLib.inputTextField("customer", " Again");
       qfmdSeleniumLib.clickSaveButton();
       qfmdSeleniumLib.waitForAlert("Order successfully created");
 
-      assertEquals(List.of("POST /data/order: customer,notes"), whatSavesSent());
+      assertEquals(List.of("POST /data/order: customer,dueDate,notes"), whatSavesSent());
 
-      QRecord copy = getOrder(SHIPPED_ORDER_ID + 1);
-      assertEquals("Acme Again", copy.getValueString("customer"));
-      assertEquals("Fragile", copy.getValueString("notes"));
+      QRecord copy = getOrder(NEXT_ORDER_ID);
+      assertEquals("Initech Again", copy.getValueString("customer"));
+      assertEquals("Urgent", copy.getValueString("notes"));
       assertEquals("NEW", copy.getValueString("status"));
+      assertEquals(DUE_DATE_OF_THE_NEW_ORDER, copy.getValueInstant("dueDate"));
+   }
+
+
+
+   /*******************************************************************************
+    ** A copy of a record that has a value for a field that is not editable (the
+    ** shipped order's status) would be saved without it: it is refused, with the
+    ** reason, in place of the form.  Nothing is sent.
+    *******************************************************************************/
+   @Test
+   void testACopyThatWouldLeaveOutAValueThatIsNotEditableIsRefused() throws QException
+   {
+      qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(TABLE_PATH + "/" + SHIPPED_ORDER_ID + "/copy", "Copy Order: Acme");
+      startNotingWhatSavesSend();
+
+      qfmdSeleniumLib.waitForAlert("Order cannot be copied: Status is not editable, and a copy would be saved without it.");
+      qSeleniumLib.waitForSelectorToNotExist("input[name=\"customer\"]");
+      qSeleniumLib.waitForSelectorContainingToNotExist("button", "Save");
+
+      assertEquals(List.of(), whatSavesSent());
    }
 
 
@@ -332,8 +361,8 @@ public class NonEditableFieldsIT extends QBaseSeleniumWithQApplicationTest
       qfmdSeleniumLib.clickSaveButton();
       qfmdSeleniumLib.waitForAlert("Order successfully created");
 
-      assertEquals(List.of("POST /data/order: customer,notes"), whatSavesSent());
-      assertEquals("NEW", getOrder(SHIPPED_ORDER_ID + 1).getValueString("status"));
+      assertEquals(List.of("POST /data/order: customer,dueDate,notes"), whatSavesSent());
+      assertEquals("NEW", getOrder(NEXT_ORDER_ID).getValueString("status"));
    }
 
 

@@ -26,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import com.kingsrook.qqq.backend.core.actions.dashboard.widgets.ChildRecordListRenderer;
 import com.kingsrook.qqq.backend.core.actions.tables.InsertAction;
 import com.kingsrook.qqq.backend.core.actions.tables.QueryAction;
@@ -36,6 +37,7 @@ import com.kingsrook.qqq.backend.core.model.actions.tables.insert.InsertInput;
 import com.kingsrook.qqq.backend.core.model.actions.tables.query.QueryInput;
 import com.kingsrook.qqq.backend.core.model.data.QRecord;
 import com.kingsrook.qqq.backend.core.model.metadata.QInstance;
+import com.kingsrook.qqq.backend.core.model.metadata.code.QCodeReference;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldMetaData;
 import com.kingsrook.qqq.backend.core.model.metadata.fields.QFieldType;
 import com.kingsrook.qqq.backend.core.model.metadata.joins.JoinOn;
@@ -47,16 +49,22 @@ import com.kingsrook.qqq.backend.core.model.metadata.tables.QFieldSection;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.QTableMetaData;
 import com.kingsrook.qqq.backend.core.model.metadata.tables.Tier;
 import com.kingsrook.qqq.backend.core.model.session.QSystemUserSession;
+import com.kingsrook.qqq.backend.core.utils.ValueUtils;
+import com.kingsrook.qqq.frontend.materialdashboard.actions.formadjuster.FormAdjusterInput;
+import com.kingsrook.qqq.frontend.materialdashboard.actions.formadjuster.FormAdjusterInterface;
+import com.kingsrook.qqq.frontend.materialdashboard.actions.formadjuster.FormAdjusterOutput;
+import com.kingsrook.qqq.frontend.materialdashboard.model.metadata.MaterialDashboardFieldMetaData;
 import com.kingsrook.qqq.frontend.materialdashboard.seleniumwithqapplication.lib.QBaseSeleniumWithQApplicationTest;
 import com.kingsrook.qqq.frontend.materialdashboard.seleniumwithqapplication.metadata.MemoryBackendProducer;
 import com.kingsrook.qqq.frontend.materialdashboard.seleniumwithqapplication.metadata.PeopleAppProducer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.JavascriptExecutor;
+import org.openqa.selenium.Keys;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.chromium.ChromiumDriver;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 /*******************************************************************************
@@ -68,8 +76,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  **
  ** So such a create is refused before anything is sent, with a reason that
  ** names the field - on the form, whatever opened it; and the "add" of a child
- ** record list is not offered where the form would refuse, and says why.  A
- ** copy that cannot be saved without such a value is refused the same way.
+ ** record list is not offered where the form would refuse, and says why, as
+ ** text beside it.  A copy of a record that has such a value is refused the
+ ** same way, and so is the save of a form in which something other than the
+ ** person changed such a field.  The key of a new record is the exception: a
+ ** backend takes it from a person, so it is sent.
  **
  ** A child that is added in the form of its parent, and sent with it, is not
  ** such a create for the field that joins it to its parent: the backend sets
@@ -89,6 +100,7 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
    private static final String WIDGET_NAME           = "orderLines";
 
    private static final String A_LINE_IS_GIVEN_THE_CUSTOMER_OF_ITS_ORDER = "aLineIsGivenTheCustomerOfItsOrder";
+   private static final String A_FORM_ADJUSTER_SETS_THE_STATUS           = "aFormAdjusterSetsTheStatus";
 
    private static final String ORDER_PATH      = "/peopleApp/greetingsApp/" + ORDER_TABLE_NAME;
    private static final String ORDER_LINE_PATH = "/peopleApp/greetingsApp/" + ORDER_LINE_TABLE_NAME;
@@ -99,12 +111,14 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
 
    /***************************************************************************
     * An order, whose status is the backend's to decide; and its lines, each
-    * of which belongs to its order by a field that is not editable (and that
-    * a line cannot be without).  The order shows its lines, with an "add" -
-    * on its own screen, and in its form, where the lines are sent with it.
+    * of which belongs to its order by a field that is not editable (and is
+    * not required).  The order shows its lines, with an "add" - on its own
+    * screen, and in its form, where the lines are sent with it.
     *
     * For a test with the tag: a line also has the customer of its order, in a
     * field that is not editable, which a new line is given from the order.
+    * For a test with the other tag: a form adjuster sets the status of an
+    * order whose customer is in a rush.
     ***************************************************************************/
    @Override
    protected void customizeQInstance(QInstance qInstance) throws QException
@@ -116,7 +130,7 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
          .withLabel("Order Line")
          .withBackendName(MemoryBackendProducer.NAME)
          .withField(new QFieldMetaData("id", QFieldType.INTEGER).withIsEditable(false))
-         .withField(new QFieldMetaData("orderId", QFieldType.INTEGER).withLabel("Order").withIsEditable(false).withIsRequired(true))
+         .withField(new QFieldMetaData("orderId", QFieldType.INTEGER).withLabel("Order").withIsEditable(false))
          .withField(new QFieldMetaData("sku", QFieldType.STRING).withLabel("SKU").withIsRequired(true))
          .withSection(new QFieldSection("identity", new QIcon(), Tier.T1, List.of("id", "orderId", "sku")))
          .withPrimaryKeyField("id")
@@ -158,6 +172,12 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
          .withAssociation(new Association().withName(ASSOCIATION_NAME).withAssociatedTableName(ORDER_LINE_TABLE_NAME).withJoinName(JOIN_NAME))
          .withPrimaryKeyField("id")
          .withRecordLabelFormatAndFields("%s", "customer");
+      if(testInfo.getTags().contains(A_FORM_ADJUSTER_SETS_THE_STATUS))
+      {
+         order.getField("customer").withSupplementalMetaData(new MaterialDashboardFieldMetaData()
+            .withFormAdjusterIdentifier("table:" + ORDER_TABLE_NAME + ";field:customer")
+            .withOnChangeFormAdjuster(new QCodeReference(SetsTheStatusOfARushOrder.class)));
+      }
       qInstance.addTable(order);
 
       PeopleAppProducer.addTableToGreetingsApp(qInstance, ORDER_TABLE_NAME);
@@ -178,6 +198,29 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
       new InsertAction().execute(new InsertInput(ORDER_LINE_TABLE_NAME).withRecords(List.of(
          new QRecord().withValue("id", 1).withValue("orderId", 1).withValue("sku", "A-1")
       )));
+   }
+
+
+
+   /***************************************************************************
+    * A form adjuster that sets the status of an order - a field that is not
+    * editable - when its customer is in a rush.
+    ***************************************************************************/
+   public static class SetsTheStatusOfARushOrder implements FormAdjusterInterface
+   {
+      /***************************************************************************
+       *
+       ***************************************************************************/
+      @Override
+      public FormAdjusterOutput execute(FormAdjusterInput input) throws QException
+      {
+         String customer = Objects.requireNonNullElse(ValueUtils.getValueAsString(input.getNewValue()), "");
+         if("customer".equals(input.getFieldName()) && customer.contains("rush"))
+         {
+            return (new FormAdjusterOutput().withUpdatedFieldValues(Map.of("status", "RUSH")));
+         }
+         return (new FormAdjusterOutput());
+      }
    }
 
 
@@ -230,12 +273,41 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
 
 
    /*******************************************************************************
+    ** A link that opens a create with the key of the new record: the key is not
+    ** editable, but a backend takes the key of a new record from a person.  So the
+    ** create is not refused, the key is sent, and the record is stored with it.
+    **
+    ** (The form of an order shows its lines.  A record that is not stored yet has
+    ** none: the list is not asked for the lines of the key the form was given,
+    ** which made the form fail to open.)
+    *******************************************************************************/
+   @Test
+   void testACreateOpenedWithItsKeyIsSentWithIt() throws QException
+   {
+      noteWhatSavesSendFromTheStartOfEachPage();
+      qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(ORDER_PATH + "/create#/defaultValues=" + urlEncode("{\"customer\":\"Globex\",\"id\":77}"), "Creating New Order");
+
+      assertEquals("Globex", qfmdSeleniumLib.inputTextField("customer").getAttribute("value"));
+      qSeleniumLib.waitForSelectorContainingToNotExist(".MuiAlert-root", "cannot be created");
+
+      qfmdSeleniumLib.clickSaveButton();
+      qfmdSeleniumLib.waitForAlert("Order successfully created");
+
+      assertEquals(List.of("POST /data/order: customer,id"), whatSavesSent());
+      assertEquals(List.of("1", "77"), valuesStored(ORDER_TABLE_NAME, "id"));
+      assertEquals(List.of("Acme", "Globex"), valuesStored(ORDER_TABLE_NAME, "customer"));
+   }
+
+
+
+   /*******************************************************************************
     ** The lines of an order, on the order's screen: a line would have to be given
     ** its order, by a field that is not editable.  So the "add" is there but is not
-    ** offered, and says why on hover; and the link that the "add" follows, which
-    ** opens the form of a new line with its order, is refused by that form with
-    ** the same reason.  Nothing is sent, and no line is stored - with its order or
-    ** without it.
+    ** offered, and says why as text beside it - which the keyboard gets to, and
+    ** which is what describes the button; and the link that the "add" follows,
+    ** which opens the form of a new line with its order, is refused by that form
+    ** with the same reason.  Nothing is sent, and no line is stored - with its
+    ** order or without it.
     *******************************************************************************/
    @Test
    void testTheAddOfAChildRecordListIsNotOfferedWhereTheFormWouldRefuseAndSaysWhy() throws QException
@@ -244,16 +316,18 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
       qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(ORDER_PATH + "/1", "Acme");
       qSeleniumLib.waitForSelectorContaining(".widget .MuiDataGrid-cell", "A-1");
 
-      /////////////////////////////////////
-      // the add: not offered, and why   //
-      /////////////////////////////////////
-      WebElement addButton = qSeleniumLib.waitForSelectorContaining(".widget button", "add new");
-      assertFalse(addButton.isEnabled(), "a line cannot be added from here, so the add is not offered");
+      ///////////////////////////////////////////////////////////////////////////////////
+      // the add: not offered, and why - as text on the page, with no mouse over it    //
+      ///////////////////////////////////////////////////////////////////////////////////
+      WebElement addButton = assertTheAddIsNotOfferedAndSaysWhy(LINE_CANNOT_BE_CREATED);
 
-      WebElement whereTheReasonIs = qSeleniumLib.waitForSelector("[data-qqq-id=\"add-new-record-refused\"]");
-      assertEquals(LINE_CANNOT_BE_CREATED, whereTheReasonIs.getAttribute("aria-label"));
-      qSeleniumLib.moveMouseCursorToElement(whereTheReasonIs);
-      qSeleniumLib.waitForSelectorContaining(".MuiTooltip-tooltip", LINE_CANNOT_BE_CREATED);
+      ////////////////////////////////////////////////////////
+      // using it, by keyboard or by mouse, opens no form   //
+      ////////////////////////////////////////////////////////
+      addButton.sendKeys(Keys.ENTER);
+      addButton.click();
+      qSeleniumLib.waitForMillis(750);
+      qSeleniumLib.waitForSelectorToNotExist(".modalEditForm");
 
       ///////////////////////////////////////////////////////////////////////////
       // the link the add follows where it is offered: the form refuses it too //
@@ -273,23 +347,58 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
 
 
    /*******************************************************************************
-    ** A copy of a line: a line cannot be saved without its order (the field is
-    ** required), and a person's copy cannot carry the order (the field is not
-    ** editable).  So the copy is refused, with the reason; nothing is sent, and no
-    ** line is stored.
+    ** A copy of a line: a person's copy cannot carry the order of the line (the
+    ** field is not editable), so the copy would be stored without its order - the
+    ** field is not required, and a backend would take it.  So the copy is refused,
+    ** with the reason; nothing is sent, and no line is stored.
     *******************************************************************************/
    @Test
-   void testACopyThatCannotBeSavedWithoutAFieldThatIsNotEditableIsRefusedAndNothingIsSent() throws QException
+   void testACopyThatWouldLeaveOutAValueThatIsNotEditableIsRefusedAndNothingIsSent() throws QException
    {
       noteWhatSavesSendFromTheStartOfEachPage();
       qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(ORDER_LINE_PATH + "/1/copy", "Copy Order Line: A-1");
 
-      qfmdSeleniumLib.waitForAlert("Order Line cannot be copied: Order is not editable, and a copy cannot be saved without it.");
+      qfmdSeleniumLib.waitForAlert("Order Line cannot be copied: Order is not editable, and a copy would be saved without it.");
       qSeleniumLib.waitForSelectorToNotExist("input[name=\"sku\"]");
       qSeleniumLib.waitForSelectorContainingToNotExist("button", "Save");
 
       assertEquals(List.of(), whatSavesSent());
       assertEquals(List.of("A-1"), valuesStored(ORDER_LINE_TABLE_NAME, "sku"));
+      assertEquals(List.of("1"), valuesStored(ORDER_LINE_TABLE_NAME, "orderId"));
+   }
+
+
+
+   /*******************************************************************************
+    ** A form adjuster sets the status of an order, which is not editable, when a
+    ** person changes its customer: the form does not send the status, so a save
+    ** would be reported as a success without it.  The form says so as soon as it
+    ** holds that value; the save is refused; nothing is sent, and the order is as
+    ** it was.
+    *******************************************************************************/
+   @Test
+   @Tag(A_FORM_ADJUSTER_SETS_THE_STATUS)
+   void testASaveIsRefusedWhenAFormAdjusterChangedAFieldThatIsNotEditable() throws QException
+   {
+      noteWhatSavesSendFromTheStartOfEachPage();
+      qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(ORDER_PATH + "/1/edit", "Edit Order: Acme");
+      assertEquals("SHIPPED", qfmdSeleniumLib.inputTextField("status").getAttribute("value"));
+      qSeleniumLib.waitForSelectorToNotExist("[data-qqq-id=\"record-save-refused\"]");
+
+      qfmdSeleniumLib.inputTextField("customer", " in a rush");
+      qfmdSeleniumLib.blurByClickingBlankSpace();
+
+      qSeleniumLib.waitForSelectorContaining("[data-qqq-id=\"record-save-refused\"]", "Order cannot be saved: Status is not editable, and this form changed it.");
+      assertEquals("RUSH", qfmdSeleniumLib.inputTextField("status").getAttribute("value"));
+
+      qfmdSeleniumLib.clickSaveButton();
+      qSeleniumLib.waitForMillis(1500);
+      qSeleniumLib.waitForSelectorContaining("[data-qqq-id=\"record-save-refused\"]", "Order cannot be saved: Status is not editable, and this form changed it.");
+      qSeleniumLib.waitForSelectorContainingToNotExist(".MuiAlert-root", "successfully");
+
+      assertEquals(List.of(), whatSavesSent());
+      assertEquals(List.of("Acme"), valuesStored(ORDER_TABLE_NAME, "customer"));
+      assertEquals(List.of("SHIPPED"), valuesStored(ORDER_TABLE_NAME, "status"));
    }
 
 
@@ -337,12 +446,38 @@ public class NonEditableFieldsRefusedCreateIT extends QBaseSeleniumWithQApplicat
       qSeleniumLib.gotoAndWaitForBreadcrumbHeaderToContain(ORDER_PATH + "/1/edit", "Edit Order: Acme");
       qSeleniumLib.waitForSelectorContaining(".widget .MuiDataGrid-cell", "A-1");
 
-      WebElement whereTheReasonIs = qSeleniumLib.waitForSelector("[data-qqq-id=\"add-new-record-refused\"]");
-      assertEquals("Order Line cannot be created from here: Customer Of Order is not editable.", whereTheReasonIs.getAttribute("aria-label"));
-      assertFalse(qSeleniumLib.waitForSelectorContaining(".widget button", "add new").isEnabled(), "a line cannot be added from here, so the add is not offered");
+      WebElement addButton = assertTheAddIsNotOfferedAndSaysWhy("Order Line cannot be created from here: Customer Of Order is not editable.");
+      addButton.click();
+      qSeleniumLib.waitForMillis(750);
+      qSeleniumLib.waitForSelectorToNotExist(".modalEditForm");
 
       assertEquals(List.of(), whatSavesSent());
       assertEquals(List.of("A-1"), valuesStored(ORDER_LINE_TABLE_NAME, "sku"));
+   }
+
+
+
+   /***************************************************************************
+    * the "add" of the child record list on the page is not offered, and says
+    * why to everyone: the reason is text on the page (nothing has to be
+    * hovered), the button is where the keyboard goes and says that it is not
+    * available, and the reason is what describes it to a screen reader.
+    ***************************************************************************/
+   private WebElement assertTheAddIsNotOfferedAndSaysWhy(String expectedReason)
+   {
+      WebElement reason = qSeleniumLib.waitForSelectorContaining("[data-qqq-id=\"add-new-record-refused-reason\"]", expectedReason);
+      assertEquals(expectedReason, reason.getText());
+      assertTrue(reason.isDisplayed(), "the reason is text on the page");
+      qSeleniumLib.waitForSelectorToNotExist(".MuiTooltip-tooltip");
+
+      WebElement addButton = qSeleniumLib.waitForSelectorContaining(".widget button", "add new");
+      assertEquals("true", addButton.getAttribute("aria-disabled"), "a line cannot be added from here, so the add is not offered");
+      assertEquals(reason.getAttribute("id"), addButton.getAttribute("aria-describedby"), "the reason describes the button");
+      assertEquals("0", addButton.getAttribute("tabindex"), "the keyboard gets to the button");
+
+      ((JavascriptExecutor) driver).executeScript("arguments[0].focus();", addButton);
+      assertEquals(addButton, driver.switchTo().activeElement(), "the button takes the focus");
+      return (addButton);
    }
 
 

@@ -216,6 +216,16 @@ describe("a create that is given a value for a field that is not editable", () =
       expect(NonEditableFieldUtils.getReasonCreateIsRefused(orderLineTable(), {pickedBy: false})).toEqual("Order Line cannot be created from here: Picked By is not editable.");
    });
 
+   it("is not refused for its key: a backend takes the key of a new record from a person, so it is sent", () =>
+   {
+      expect(NonEditableFieldUtils.getReasonCreateIsRefused(orderLineTable(), {id: 7})).toBeNull();
+      expect(NonEditableFieldUtils.getReasonCreateIsRefused(orderLineTable(), {id: 7, orderId: 7})).toEqual("Order Line cannot be created from here: Order is not editable.");
+      expect(NonEditableFieldUtils.isSentWithANewRecord(orderLineTable(), "id")).toBe(true);
+      expect(NonEditableFieldUtils.isSentWithANewRecord(orderLineTable(), "orderId")).toBe(false);
+      expect(NonEditableFieldUtils.isSentWithANewRecord(null, "id")).toBe(false);
+      expect(NonEditableFieldUtils.isSentWithANewRecord(orderLineTable(), undefined)).toBe(false);
+   });
+
    it("is not refused for values a person may set, or when it is given none", () =>
    {
       expect(NonEditableFieldUtils.getReasonCreateIsRefused(orderLineTable(), {sku: "A-1"})).toBeNull();
@@ -249,56 +259,202 @@ describe("a create that is given a value for a field that is not editable", () =
 });
 
 
-describe("what a copy does not take from the record it is made from", () =>
+describe("a copy of a record that has a value for a field that is not editable", () =>
 {
    const line = (values: any) => new Map<string, any>(Object.entries({id: 11, orderId: 7, sku: "A-1", state: "OPEN", pickedBy: null, createDate: "2026-01-01T00:00:00Z", modifyDate: "2026-01-03T00:00:00Z", ...values}));
 
-   it("is said on the form: the fields that are not editable and have a value, a link to a parent included", () =>
+   it("is refused, with a reason that names the field - whether the field is required or not", () =>
    {
-      const table = orderLineTable();
-      expect(NonEditableFieldUtils.getValuesForCopy(table, line({}))).toEqual({sku: "A-1"});
-      expect(NonEditableFieldUtils.getNoticeOfValuesNotCopied(table, line({}))).toEqual("Not copied, because it is not editable: Order.");
-      expect(NonEditableFieldUtils.getNoticeOfValuesNotCopied(table, line({state: "CLOSED", pickedBy: "sam"}))).toEqual("Not copied, because they are not editable: Order, State, Picked By.");
-      expect(NonEditableFieldUtils.getReasonCopyIsRefused(table, line({state: "CLOSED", pickedBy: "sam"}))).toBeNull();
+      //////////////////////////////////////////////////////////////////////////////////////////
+      // a line belongs to its order by a field that is not editable and not required: a copy //
+      // would be stored without its order - so there is no copy, rather than that one        //
+      //////////////////////////////////////////////////////////////////////////////////////////
+      expect(NonEditableFieldUtils.getValuesForCopy(orderLineTable(), line({}))).toEqual({sku: "A-1"});
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), line({})))
+         .toEqual("Order Line cannot be copied: Order is not editable, and a copy would be saved without it.");
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable({isRequired: true}), line({})))
+         .toEqual("Order Line cannot be copied: Order is not editable, and a copy would be saved without it.");
    });
 
-   it("is not the key or the dates the backend sets, nor a value that is blank or the default of the field", () =>
+   it("names every such field, in the order of the table", () =>
    {
-      const table = orderLineTable();
-      const values = NonEditableFieldUtils.getValuesNotCopied(table, line({orderId: null, pickedBy: " "}));
-      expect(values).toEqual({needed: [], notCopied: []});
-      expect(NonEditableFieldUtils.getNoticeOfValuesNotCopied(table, line({orderId: null}))).toBeNull();
-      expect(NonEditableFieldUtils.getNoticeOfValuesNotCopied(orderTable(), new Map<string, any>(Object.entries({id: 7, customer: "Acme", status: "NEW", createDate: "2026-01-01T00:00:00Z"})))).toBeNull();
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), line({state: "CLOSED", pickedBy: "sam"})))
+         .toEqual("Order Line cannot be copied: Order, State, Picked By are not editable, and a copy would be saved without them.");
+      expect(NonEditableFieldUtils.getFieldsACopyWouldLeaveOut(orderLineTable(), line({pickedBy: "sam"})).map((field) => field.name)).toEqual(["orderId", "pickedBy"]);
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderTable(), new Map<string, any>(Object.entries({id: 7, customer: "Acme", status: "SHIPPED"}))))
+         .toEqual("Order cannot be copied: Status is not editable, and a copy would be saved without it.");
    });
 
-   it("is not a field whose meta data does not say whether it is editable: that one is copied", () =>
+   it("is refused for a value that is zero or false, which is a value", () =>
+   {
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), line({orderId: 0}))).toEqual("Order Line cannot be copied: Order is not editable, and a copy would be saved without it.");
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), line({orderId: null, pickedBy: false}))).toEqual("Order Line cannot be copied: Picked By is not editable, and a copy would be saved without it.");
+   });
+
+   it("still works when those fields are all blank, or hold the default of the field", () =>
+   {
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), line({orderId: null, pickedBy: " ", state: "OPEN"}))).toBeNull();
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), line({orderId: "", state: null}))).toBeNull();
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderTable(), new Map<string, any>(Object.entries({id: 7, customer: "Acme", status: "NEW", createDate: "2026-01-01T00:00:00Z"})))).toBeNull();
+      expect(NonEditableFieldUtils.getFieldsACopyWouldLeaveOut(orderLineTable(), line({orderId: null}))).toEqual([]);
+   });
+
+   it("is not refused for the key or the dates a backend sets itself: a new record never has those from another", () =>
+   {
+      const values = line({orderId: null});
+      expect(values.get("id")).toEqual(11);
+      expect(values.get("createDate")).toBeTruthy();
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(orderLineTable(), values)).toBeNull();
+   });
+
+   it("is not refused for a field whose meta data does not say whether it is editable: that one is copied", () =>
    {
       const table = orderLineTable();
       delete table.fields.get("orderId").isEditable;
       expect(NonEditableFieldUtils.getValuesForCopy(table, line({}))).toEqual({orderId: 7, sku: "A-1"});
-      expect(NonEditableFieldUtils.getNoticeOfValuesNotCopied(table, line({}))).toBeNull();
+      expect(NonEditableFieldUtils.getReasonCopyIsRefused(table, line({}))).toBeNull();
    });
 
-   it("refuses the copy when a record cannot be saved without one of them: the field is required", () =>
+   it("is not refused when there is no table or no record", () =>
    {
-      const table = orderLineTable({isRequired: true});
-      expect(NonEditableFieldUtils.getReasonCopyIsRefused(table, line({})))
-         .toEqual("Order Line cannot be copied: Order is not editable, and a copy cannot be saved without it.");
-      expect(NonEditableFieldUtils.getValuesNotCopied(table, line({pickedBy: "sam"})).needed.map((field) => field.name)).toEqual(["orderId"]);
-      expect(NonEditableFieldUtils.getValuesNotCopied(table, line({pickedBy: "sam"})).notCopied.map((field) => field.name)).toEqual(["pickedBy"]);
-
-      table.fields.get("pickedBy").isRequired = true;
-      expect(NonEditableFieldUtils.getReasonCopyIsRefused(table, line({pickedBy: "sam"})))
-         .toEqual("Order Line cannot be copied: Order, Picked By are not editable, and a copy cannot be saved without them.");
-   });
-
-   it("does not refuse the copy for a required field that has a default of its own, or no value to copy", () =>
-   {
-      const table = orderLineTable({isRequired: true});
-      table.fields.get("state").isRequired = true;
-      expect(NonEditableFieldUtils.getReasonCopyIsRefused(table, line({orderId: null}))).toBeNull();
       expect(NonEditableFieldUtils.getReasonCopyIsRefused(null, line({}))).toBeNull();
-      expect(NonEditableFieldUtils.getValuesNotCopied(table, null)).toEqual({needed: [], notCopied: []});
+      expect(NonEditableFieldUtils.getFieldsACopyWouldLeaveOut(orderLineTable(), null)).toEqual([]);
+   });
+});
+
+
+describe("the files a copy does not have", () =>
+{
+   const table = () =>
+   {
+      const rs = orderLineTable();
+      rs.fields.set("label", {name: "label", label: "Label", isEditable: true, type: "BLOB"});
+      rs.fields.set("scan", {name: "scan", label: "Scan", isEditable: true, type: "BLOB"});
+      return (rs);
+   };
+
+   it("are named on the form of the copy: a form holds where a stored file is read from, not the file", () =>
+   {
+      expect(NonEditableFieldUtils.getNoticeOfFilesNotCopied(table(), new Map<string, any>(Object.entries({id: 11, sku: "A-1", label: "/data/orderLine/11/label/label.pdf"}))))
+         .toEqual("Not copied: Label. A copy does not have the file of the record it is made from.");
+      expect(NonEditableFieldUtils.getNoticeOfFilesNotCopied(table(), new Map<string, any>(Object.entries({id: 11, label: "/a.pdf", scan: "/b.png"}))))
+         .toEqual("Not copied: Label, Scan. A copy does not have the files of the record it is made from.");
+   });
+
+   it("are none when the record has no file, or when the field is not a file", () =>
+   {
+      expect(NonEditableFieldUtils.getNoticeOfFilesNotCopied(table(), new Map<string, any>(Object.entries({id: 11, sku: "A-1", label: null, scan: ""})))).toBeNull();
+      expect(NonEditableFieldUtils.getNoticeOfFilesNotCopied(orderLineTable(), new Map<string, any>(Object.entries({id: 11, sku: "A-1"})))).toBeNull();
+      expect(NonEditableFieldUtils.getNoticeOfFilesNotCopied(null, null)).toBeNull();
+   });
+});
+
+
+describe("a field that is not editable and that the form changed", () =>
+{
+   const notSent = ["id", "status", "createDate", "modifyDate"];
+   const atStart = {id: 7, customer: "Acme", notes: "fragile", status: "SHIPPED", createDate: "2026-01-01T10:00", modifyDate: "2026-01-03T10:00"};
+   const reason = (values: any, start: any = atStart, isNewRecord = false, names = notSent) => NonEditableFieldUtils.getReasonSaveIsRefused(orderTable(), names, start, values, isNewRecord);
+
+   it("refuses the save, with a reason that names it: the form does not send it, so it would not be stored", () =>
+   {
+      ////////////////////////////////////////////////////////////////////////////////////
+      // a form adjuster, a field rule or a widget set the status: a person cannot have //
+      ////////////////////////////////////////////////////////////////////////////////////
+      expect(reason({...atStart, status: "RUSH"})).toEqual("Order cannot be saved: Status is not editable, and this form changed it.");
+      expect(reason({...atStart, status: ""})).toEqual("Order cannot be saved: Status is not editable, and this form changed it.");
+      expect(reason({...atStart, status: null, createDate: "2026-02-02T10:00"})).toEqual("Order cannot be saved: Status, Create Date are not editable, and this form changed them.");
+   });
+
+   it("does not refuse a save in which only fields a person may set changed, or nothing did", () =>
+   {
+      expect(reason({...atStart})).toBeNull();
+      expect(reason({...atStart, customer: "Globex", notes: null})).toBeNull();
+      expect(reason(atStart, atStart, false, [])).toBeNull();
+      expect(reason(atStart, atStart, false, null)).toBeNull();
+   });
+
+   it("does not refuse a save for a field the form offers as an input now: that one is sent", () =>
+   {
+      const nonEditable = NonEditableFieldUtils.getNonEditableFieldNames(orderTable());
+      const names = NonEditableFieldUtils.getFieldNamesNotToSend(nonEditable, {status: {isEditable: true}});
+      expect(reason({...atStart, status: "RUSH"}, atStart, false, names)).toBeNull();
+   });
+
+   it("does not take the same value, written another way, for a change", () =>
+   {
+      expect(reason({...atStart, notes: "fragile", status: "SHIPPED"})).toBeNull();
+      expect(reason({...atStart, id: "7"})).toBeNull();
+      expect(reason({...atStart, status: undefined}, {...atStart, status: null})).toBeNull();
+      expect(reason({...atStart, status: ""}, {...atStart, status: undefined})).toBeNull();
+   });
+
+   it("for a new record, does not refuse for the key, which is sent, or for the default of the field, which the backend applies", () =>
+   {
+      expect(reason({customer: "Globex", id: 99}, {customer: "Globex"}, true)).toBeNull();
+      expect(reason({customer: "Globex", status: "NEW"}, {customer: "Globex"}, true)).toBeNull();
+      expect(reason({customer: "Globex", status: "RUSH"}, {customer: "Globex"}, true)).toEqual("Order cannot be saved: Status is not editable, and this form changed it.");
+
+      //////////////////////////////////////////////////////////////////////////
+      // for a stored record neither holds: its key and its status are stored //
+      //////////////////////////////////////////////////////////////////////////
+      expect(reason({...atStart, id: 99})).toEqual("Order cannot be saved: Id is not editable, and this form changed it.");
+      expect(reason({...atStart, status: "NEW"})).toEqual("Order cannot be saved: Status is not editable, and this form changed it.");
+   });
+});
+
+
+describe("the same value, however it is written", () =>
+{
+   const field = (type: string): any => ({name: "f", label: "F", type});
+
+   it("is no value and blank text", () =>
+   {
+      expect(NonEditableFieldUtils.isSameValue(null, "")).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue(undefined, null)).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue("", "x")).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue(0, null)).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue(false, "")).toBe(false);
+   });
+
+   it("is a number in a number field, with other zeros or as text - but text in a text field is what it is", () =>
+   {
+      expect(NonEditableFieldUtils.isSameValue("5.00", 5, field("DECIMAL"))).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue("7", 7, field("INTEGER"))).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue("5.01", 5, field("DECIMAL"))).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue("007", "7", field("STRING"))).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue(true, "true", field("BOOLEAN"))).toBe(true);
+   });
+
+   it("is text whatever its line endings", () =>
+   {
+      expect(NonEditableFieldUtils.isSameValue("a\r\nb", "a\nb", field("TEXT"))).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue("a\nb", "a b", field("TEXT"))).toBe(false);
+   });
+
+   it("is a date-time to the minute", () =>
+   {
+      expect(NonEditableFieldUtils.isSameValue("2026-01-01T10:00", "2026-01-01T10:00:45", field("DATE_TIME"))).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue("2026-01-01T10:00", "2026-01-01T10:01", field("DATE_TIME"))).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue("2026-01-01T10:00", "not a date", field("DATE_TIME"))).toBe(false);
+   });
+
+   it("is JSON whatever the order of its keys and its white space", () =>
+   {
+      expect(NonEditableFieldUtils.isSameValue("{\"a\":1,\"b\":[1,{\"c\":2,\"d\":null}]}", "{ \"b\": [1, {\"d\": null, \"c\": 2}], \"a\": 1 }", field("TEXT"))).toBe(true);
+      expect(NonEditableFieldUtils.isSameValue("{\"a\":1}", "{\"a\":2}", field("TEXT"))).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue("[1,2]", "[2,1]", field("TEXT"))).toBe(false);
+      expect(NonEditableFieldUtils.isSameValue("{not json", "{not json either", field("TEXT"))).toBe(false);
+   });
+});
+
+
+describe("a date-time that a person did not change", () =>
+{
+   it("is left out of an update, where the stored value stays - and sent with a new record, which has none", () =>
+   {
+      expect(NonEditableFieldUtils.isUnchangedDateTimeLeftOut(false)).toBe(true);
+      expect(NonEditableFieldUtils.isUnchangedDateTimeLeftOut(true)).toBe(false);
    });
 });
 

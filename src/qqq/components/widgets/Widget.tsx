@@ -35,6 +35,7 @@ import QContext from "QContext";
 import {preferredInfoOrPrimaryColorVarExpression} from "qqq/assets/theme/functions/preferInfoColorToPrimaryColor";
 import colors from "qqq/assets/theme/base/colors";
 import HelpContent, {hasHelpContent} from "qqq/components/misc/HelpContent";
+import AddNewRecordRefused from "qqq/components/widgets/components/AddNewRecordRefused";
 import WidgetDropdownMenu, {DropdownOption} from "qqq/components/widgets/components/WidgetDropdownMenu";
 import {WidgetUtils} from "qqq/components/widgets/WidgetUtils";
 import HtmlUtils from "qqq/utils/HtmlUtils";
@@ -264,7 +265,7 @@ export class AddNewRecordButton extends LabelComponent
     * that would join it to its parent is not editable), or a function that
     * says so when the button is drawn (what it depends on can change after
     * the button was made).  When there is one, the button is shown but not
-    * offered, and says why on hover.
+    * offered, with the reason as text beside it.
     ***************************************************************************/
    constructor(table: QTableMetaData, defaultValues: any, label: string = "Add new", disabledFields: any = defaultValues, addNewRecordCallback?: () => void, refusedReason?: string | (() => string))
    {
@@ -287,15 +288,7 @@ export class AddNewRecordButton extends LabelComponent
       const refusedReason = typeof this.refusedReason === "function" ? this.refusedReason() : this.refusedReason;
       if (refusedReason)
       {
-         return (
-            <Typography variant="body2" p={2} pr={0} display="inline" position="relative" top="-0.5rem">
-               <Tooltip title={refusedReason}>
-                  <span data-qqq-id="add-new-record-refused">
-                     <Button sx={{mt: 0.75}} disabled>{this.label}</Button>
-                  </span>
-               </Tooltip>
-            </Typography>
-         );
+         return (<AddNewRecordRefused label={this.label} reason={refusedReason} />);
       }
 
       return (

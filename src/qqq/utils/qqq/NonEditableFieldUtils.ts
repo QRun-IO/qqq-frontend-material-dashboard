@@ -19,6 +19,7 @@
  */
 
 import {QFieldMetaData} from "@qrunio/qqq-frontend-core/lib/model/metaData/QFieldMetaData";
+import {QFieldType} from "@qrunio/qqq-frontend-core/lib/model/metaData/QFieldType";
 import {QTableMetaData} from "@qrunio/qqq-frontend-core/lib/model/metaData/QTableMetaData";
 
 //////////////////////////////////////////////////////////////////////////////////////
@@ -38,17 +39,13 @@ const NOT_EDITABLE_MESSAGE_ENDINGS = ["cannot be changed.", "cannot be set."];
 ////////////////////////////////////////////////////////////////////////////////////////
 const MESSAGE_BOUNDARY = /(^|: |, | and )$/;
 
-/////////////////////////////////////////////////////////////////////////////////////
-// the dates a backend sets itself on every insert, whatever is sent: a copy never //
-// had those of the record it was made from, so they are not named as not copied.  //
-/////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////
+// the dates a backend sets itself on every insert, whatever is sent: a copy never   //
+// had those of the record it was made from, so it is not refused for them.  the     //
+// meta data does not say which fields those are, so they are known by the names     //
+// that QQQ gives them.                                                              //
+///////////////////////////////////////////////////////////////////////////////////////
 const DATES_THE_BACKEND_SETS = ["createDate", "modifyDate"];
-
-////////////////////////////////////////////////////////////////////////////////////
-// what a copy of a record does not take from that record, because the fields are //
-// not editable: the ones the copy cannot be saved without, and the others.       //
-////////////////////////////////////////////////////////////////////////////////////
-export type ValuesNotCopied = { needed: QFieldMetaData[], notCopied: QFieldMetaData[] };
 
 /*******************************************************************************
  ** A field marked not editable (isEditable = false) is one a person may not
@@ -58,8 +55,14 @@ export type ValuesNotCopied = { needed: QFieldMetaData[], notCopied: QFieldMetaD
  **
  ** A record that would have to be given a value for such a field (a new one
  ** opened with that value, a child added under a parent it is joined to by such
- ** a field) cannot be made by a person: it is refused, with the reason, before
- ** anything is sent - rather than saved without the value.
+ ** a field, a copy of a record that has one) cannot be made by a person: it is
+ ** refused, with the reason, before anything is sent - rather than saved without
+ ** the value.  The same goes for a save of a form in which something other than
+ ** the person (a form adjuster, a field rule, a widget) changed such a field.
+ **
+ ** The primary key is not held to any of this when a record is created: a
+ ** backend does not hold it to the rule, so a new record that is given its key
+ ** is sent with it.
  **
  ** These are the decisions about such fields, kept apart from the screens so
  ** they can be tested without one.
@@ -120,7 +123,8 @@ class NonEditableFieldUtils
     **
     ** A person's create cannot carry those values, so a create that is given one
     ** is refused (see getReasonCreateIsRefused).  The field's own default, no
-    ** value and blank text are not such values.
+    ** value and blank text are not such values.  Nor is a value for the primary
+    ** key, which a new record is sent with (see isSentWithANewRecord).
     *******************************************************************************/
    public static getFieldsACreateCannotBeGivenValuesFor(tableMetaData: QTableMetaData, givenValues: { [fieldName: string]: any }): QFieldMetaData[]
    {
@@ -132,12 +136,23 @@ class NonEditableFieldUtils
 
       tableMetaData?.fields?.forEach((field: QFieldMetaData, fieldName: string) =>
       {
-         if (NonEditableFieldUtils.isNotEditable(field) && NonEditableFieldUtils.isAValueToCarry(givenValues[fieldName], field))
+         if (NonEditableFieldUtils.isNotEditable(field) && fieldName != tableMetaData.primaryKeyField && NonEditableFieldUtils.isAValueToCarry(givenValues[fieldName], field))
          {
             rs.push(field);
          }
       });
       return (rs);
+   }
+
+
+   /*******************************************************************************
+    ** Is a field one whose value a new record is sent with, although it is not
+    ** editable?  Only the primary key: a backend does not hold the key to the rule
+    ** (it names the record), so a create that is given its key carries it.
+    *******************************************************************************/
+   public static isSentWithANewRecord(tableMetaData: QTableMetaData, fieldName: string): boolean
+   {
+      return (!!fieldName && fieldName == tableMetaData?.primaryKeyField);
    }
 
 
@@ -197,8 +212,8 @@ class NonEditableFieldUtils
     ** the primary key, and not a field that is not editable (a create date, a
     ** status the backend decides, ...) - the new record gets its own.
     **
-    ** What is left out that way is not left out without a word: see
-    ** getValuesNotCopied.
+    ** No value is left out that way without a word: a copy of a record that has a
+    ** value to leave out is refused (see getReasonCopyIsRefused).
     *******************************************************************************/
    public static getValuesForCopy(tableMetaData: QTableMetaData, recordValues: Map<string, any>): { [fieldName: string]: any }
    {
@@ -215,22 +230,20 @@ class NonEditableFieldUtils
 
 
    /*******************************************************************************
-    ** The fields whose values a copy does not take from the record it is made from,
-    ** because they are not editable - where that record has a value to take (not
-    ** blank, not the field's own default), in the order of the table's fields:
+    ** The fields whose values a copy would leave out, because they are not
+    ** editable, where the record it is made from has a value to leave out (not
+    ** blank, not the field's own default) - in the order of the table's fields.
     **
-    ** - needed: the required ones.  A record cannot be saved without a value for a
-    **   required field, and a person's copy cannot carry this one: the copy is
-    **   refused (see getReasonCopyIsRefused).
-    ** - notCopied: the others.  The copy can be saved, and its form says that it
-    **   does not have these (see getNoticeOfValuesNotCopied).
+    ** A copy that has one is refused (see getReasonCopyIsRefused): the new record
+    ** would be saved without what the original has - e.g., without the record it
+    ** belongs to - whether the field is required or not.
     **
     ** Not the key, nor the dates a backend sets itself on every insert: a copy is a
     ** new record, and never had those of the record it was made from.
     *******************************************************************************/
-   public static getValuesNotCopied(tableMetaData: QTableMetaData, recordValues: Map<string, any>): ValuesNotCopied
+   public static getFieldsACopyWouldLeaveOut(tableMetaData: QTableMetaData, recordValues: Map<string, any>): QFieldMetaData[]
    {
-      const rs: ValuesNotCopied = {needed: [], notCopied: []};
+      const rs: QFieldMetaData[] = [];
       tableMetaData?.fields?.forEach((field: QFieldMetaData, fieldName: string) =>
       {
          if (fieldName == tableMetaData.primaryKeyField || DATES_THE_BACKEND_SETS.indexOf(fieldName) > -1)
@@ -240,7 +253,7 @@ class NonEditableFieldUtils
 
          if (NonEditableFieldUtils.isNotEditable(field) && NonEditableFieldUtils.isAValueToCarry(recordValues?.get(fieldName), field))
          {
-            (field.isRequired ? rs.needed : rs.notCopied).push(field);
+            rs.push(field);
          }
       });
       return (rs);
@@ -249,34 +262,193 @@ class NonEditableFieldUtils
 
    /*******************************************************************************
     ** Why a record cannot be copied - e.g., "Order Line cannot be copied: Order is
-    ** not editable, and a copy cannot be saved without it." - or null if it can be.
+    ** not editable, and a copy would be saved without it." - or null if it can be.
     *******************************************************************************/
    public static getReasonCopyIsRefused(tableMetaData: QTableMetaData, recordValues: Map<string, any>): string
    {
-      const fields = NonEditableFieldUtils.getValuesNotCopied(tableMetaData, recordValues).needed;
+      const fields = NonEditableFieldUtils.getFieldsACopyWouldLeaveOut(tableMetaData, recordValues);
       if (fields.length == 0)
       {
          return (null);
       }
 
-      return (`${tableMetaData.label ?? tableMetaData.name} cannot be copied: ${NonEditableFieldUtils.labelsOf(fields)} ${fields.length == 1 ? "is" : "are"} not editable, and a copy cannot be saved without ${fields.length == 1 ? "it" : "them"}.`);
+      return (`${tableMetaData.label ?? tableMetaData.name} cannot be copied: ${NonEditableFieldUtils.labelsOf(fields)} ${fields.length == 1 ? "is" : "are"} not editable, and a copy would be saved without ${fields.length == 1 ? "it" : "them"}.`);
    }
 
 
    /*******************************************************************************
-    ** What the form of a copy says about the values it did not take from the record
-    ** it is made from - e.g., "Not copied, because it is not editable: Status." -
-    ** or null if there are none.
+    ** What the form of a copy says about the files it does not take from the record
+    ** it is made from - e.g., "Not copied: Attachment. A copy does not have the
+    ** file of the record it is made from." - or null if that record has none.
+    **
+    ** A form holds a stored file as the address it is read from, not as the file,
+    ** so it has no file to send with the new record.
     *******************************************************************************/
-   public static getNoticeOfValuesNotCopied(tableMetaData: QTableMetaData, recordValues: Map<string, any>): string
+   public static getNoticeOfFilesNotCopied(tableMetaData: QTableMetaData, recordValues: Map<string, any>): string
    {
-      const fields = NonEditableFieldUtils.getValuesNotCopied(tableMetaData, recordValues).notCopied;
+      const fields: QFieldMetaData[] = [];
+      tableMetaData?.fields?.forEach((field: QFieldMetaData, fieldName: string) =>
+      {
+         const value = recordValues?.get(fieldName);
+         if (field.type == QFieldType.BLOB && !NonEditableFieldUtils.isNotEditable(field) && value !== null && value !== undefined && value !== "")
+         {
+            fields.push(field);
+         }
+      });
+
       if (fields.length == 0)
       {
          return (null);
       }
 
-      return (`Not copied, because ${fields.length == 1 ? "it is" : "they are"} not editable: ${NonEditableFieldUtils.labelsOf(fields)}.`);
+      return (`Not copied: ${NonEditableFieldUtils.labelsOf(fields)}. A copy does not have the ${fields.length == 1 ? "file" : "files"} of the record it is made from.`);
+   }
+
+
+   /*******************************************************************************
+    ** Are two values of a field the same value, however they are written?  No
+    ** value and blank text are; a number in a number field is, written as text or
+    ** with other zeros ("5.00" and 5); text is, whatever its line endings; a
+    ** date-time is, to the minute a form holds it to; JSON is, whatever the order
+    ** of its keys and its white space.
+    **
+    ** So that something that hands a form the stored value back, written another
+    ** way, has not changed it.
+    *******************************************************************************/
+   public static isSameValue(a: any, b: any, field?: QFieldMetaData): boolean
+   {
+      const isBlank = (value: any) => value === null || value === undefined || value === "";
+      if (isBlank(a) || isBlank(b))
+      {
+         return (isBlank(a) && isBlank(b));
+      }
+
+      const textOfA = String(a).replace(/\r\n/g, "\n");
+      const textOfB = String(b).replace(/\r\n/g, "\n");
+      if (textOfA === textOfB)
+      {
+         return (true);
+      }
+
+      const isNumberField = field?.type == QFieldType.INTEGER || field?.type == QFieldType.LONG || field?.type == QFieldType.DECIMAL;
+      const isNumber = (text: string) => text.trim() !== "" && isFinite(Number(text));
+      if (isNumberField && isNumber(textOfA) && isNumber(textOfB))
+      {
+         return (Number(textOfA) === Number(textOfB));
+      }
+
+      if (field?.type == QFieldType.DATE_TIME)
+      {
+         const minuteOfA = Math.floor(Date.parse(textOfA) / 60000);
+         const minuteOfB = Math.floor(Date.parse(textOfB) / 60000);
+         return (!isNaN(minuteOfA) && minuteOfA === minuteOfB);
+      }
+
+      if (/^\s*[{\[]/.test(textOfA) && /^\s*[{\[]/.test(textOfB))
+      {
+         try
+         {
+            return (NonEditableFieldUtils.canonicalJSON(JSON.parse(textOfA)) === NonEditableFieldUtils.canonicalJSON(JSON.parse(textOfB)));
+         }
+         catch (e)
+         {
+            return (false);
+         }
+      }
+
+      return (false);
+   }
+
+
+   /*******************************************************************************
+    ** A value as JSON with the keys of its objects in order.
+    *******************************************************************************/
+   private static canonicalJSON(value: any): string
+   {
+      if (Array.isArray(value))
+      {
+         return (`[${value.map((element) => NonEditableFieldUtils.canonicalJSON(element)).join(",")}]`);
+      }
+
+      if (value !== null && typeof value === "object")
+      {
+         return (`{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${NonEditableFieldUtils.canonicalJSON(value[key])}`).join(",")}}`);
+      }
+
+      return (JSON.stringify(value));
+   }
+
+
+   /*******************************************************************************
+    ** The fields that are not editable and that a form changed: of the fields the
+    ** form does not send (see getFieldNamesNotToSend), the ones whose value in the
+    ** form is no longer the one the form started with - before a form adjuster, a
+    ** field rule or a widget touched it.  A person cannot have changed such a
+    ** field (the form has no input for it), so what changed it meant the new value
+    ** to be stored - and it cannot be: the form does not send it.
+    **
+    ** A save of a form that has one is refused (see getReasonSaveIsRefused),
+    ** rather than reported as a success without the value.
+    **
+    ** For a new record: not the primary key, which is sent; and a value that is
+    ** the field's own default has not changed anything (the backend applies it).
+    *******************************************************************************/
+   public static getFieldsTheFormChanged(tableMetaData: QTableMetaData, fieldNamesNotToSend: string[], valuesAtStart: { [fieldName: string]: any }, values: { [fieldName: string]: any }, isNewRecord: boolean): QFieldMetaData[]
+   {
+      const rs: QFieldMetaData[] = [];
+      for (let fieldName of (fieldNamesNotToSend ?? []))
+      {
+         const field = tableMetaData?.fields?.get(fieldName);
+         if (!field || (isNewRecord && NonEditableFieldUtils.isSentWithANewRecord(tableMetaData, fieldName)))
+         {
+            continue;
+         }
+
+         const valueAtStart = valuesAtStart?.[fieldName];
+         const value = values?.[fieldName];
+         if (NonEditableFieldUtils.isSameValue(value, valueAtStart, field))
+         {
+            continue;
+         }
+
+         if (isNewRecord && !NonEditableFieldUtils.isAValueToCarry(valueAtStart, field) && !NonEditableFieldUtils.isAValueToCarry(value, field))
+         {
+            continue;
+         }
+
+         rs.push(field);
+      }
+      return (rs);
+   }
+
+
+   /*******************************************************************************
+    ** Why a form cannot be saved - e.g., "Order cannot be saved: Status is not
+    ** editable, and this form changed it." - or null if it can be.
+    *******************************************************************************/
+   public static getReasonSaveIsRefused(tableMetaData: QTableMetaData, fieldNamesNotToSend: string[], valuesAtStart: { [fieldName: string]: any }, values: { [fieldName: string]: any }, isNewRecord: boolean): string
+   {
+      const fields = NonEditableFieldUtils.getFieldsTheFormChanged(tableMetaData, fieldNamesNotToSend, valuesAtStart, values, isNewRecord);
+      if (fields.length == 0)
+      {
+         return (null);
+      }
+
+      return (`${tableMetaData.label ?? tableMetaData.name} cannot be saved: ${NonEditableFieldUtils.labelsOf(fields)} ${fields.length == 1 ? "is" : "are"} not editable, and this form changed ${fields.length == 1 ? "it" : "them"}.`);
+   }
+
+
+   /*******************************************************************************
+    ** Is a date-time that a person did not change left out of what a save sends?
+    **
+    ** A form holds a date-time to the minute, so an update that sent an untouched
+    ** one back would take its seconds away: it is left out, and stays as it is
+    ** stored.  A new record (a create, a copy) has nothing stored: left out, the
+    ** value would be lost - so it is sent, to the minute.
+    *******************************************************************************/
+   public static isUnchangedDateTimeLeftOut(isNewRecord: boolean): boolean
+   {
+      return (!isNewRecord);
    }
 
 

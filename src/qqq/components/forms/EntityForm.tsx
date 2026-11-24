@@ -142,6 +142,13 @@ function EntityForm(props: Props): JSX.Element
 
    const [notAllowedError, setNotAllowedError] = useState(null as string);
 
+   //////////////////////////////////////////////////////////////////////////////////////////////////////
+   // the values this form started with, before a form adjuster, a field rule or a widget touched any: //
+   // what a field that is not editable is compared with, to know if the form changed it (null until   //
+   // the form is loaded).                                                                             //
+   //////////////////////////////////////////////////////////////////////////////////////////////////////
+   const [valuesAtStart, setValuesAtStart] = useState(null as { [key: string]: any });
+
    const [formValuesJSON, setFormValuesJSON] = useState("");
    const [formValues, setFormValues] = useState({} as { [name: string]: any });
 
@@ -151,6 +158,11 @@ function EntityForm(props: Props): JSX.Element
    const location = useLocation();
 
    const cardElevation = props.isModal ? 3 : 0;
+
+   /////////////////////////////////////////////////////////////////////////////////////
+   // is the record this form saves a new one - a create or a copy - and not an edit? //
+   /////////////////////////////////////////////////////////////////////////////////////
+   const isNewRecord = props.id === null || props.isCopy;
 
    ////////////////////////////////////////////////////////////////////
    // first take defaultValues and disabledFields from props         //
@@ -1025,17 +1037,20 @@ function EntityForm(props: Props): JSX.Element
                   // from, nor that record's values for fields that are not editable (its dates, whatever  //
                   // the backend decides): those are not on the form, and the new record gets its own.     //
                   //                                                                                       //
-                  // what is not copied that way is said: a copy that cannot be saved without such a value //
-                  // (the field is required) is refused; for any other, the form names what the copy does  //
-                  // not have (e.g., the record that the original belongs to).                             //
+                  // no value is left out that way without a word: where the record has a value for such a //
+                  // field (other than the field's own default), the copy is refused, with the reason -    //
+                  // it would be saved without what the original has (e.g., the record it belongs to).     //
+                  //                                                                                       //
+                  // a file is not copied either (the form holds where it is read from, not the file): the //
+                  // form says which files the copy does not have.                                         //
                   ///////////////////////////////////////////////////////////////////////////////////////////
                   Object.assign(initialValues, NonEditableFieldUtils.getValuesForCopy(tableMetaData, record.values));
 
                   refusedReason = NonEditableFieldUtils.getReasonCopyIsRefused(tableMetaData, record.values);
-                  const noticeOfValuesNotCopied = NonEditableFieldUtils.getNoticeOfValuesNotCopied(tableMetaData, record.values);
-                  if (noticeOfValuesNotCopied)
+                  const noticeOfFilesNotCopied = NonEditableFieldUtils.getNoticeOfFilesNotCopied(tableMetaData, record.values);
+                  if (noticeOfFilesNotCopied)
                   {
-                     setWarningContent(noticeOfValuesNotCopied);
+                     setWarningContent(noticeOfFilesNotCopied);
                   }
                }
                else
@@ -1081,7 +1096,9 @@ function EntityForm(props: Props): JSX.Element
                // send a value for it.  its own default is the backend's to apply.  a value that was given   //
                // for it (in a link, or by the screen that opened this form - e.g., the key of the record    //
                // that a child is added under) is one this create would have to carry, and cannot: so the    //
-               // create is refused, with the reason, and nothing is saved.                                  //
+               // create is refused, with the reason, and nothing is saved.  the primary key is the one      //
+               // exception: a backend takes it from a person, so a create that is given its key is sent     //
+               // with it.                                                                                   //
                // (a form that hands its values back to the form that opened it - a child record's - keeps   //
                // them all: that form needs the row whole, e.g., its key, and decides what is sent - and it  //
                // is the one that does not offer the add of a child it could not send whole.)                //
@@ -1094,7 +1111,7 @@ function EntityForm(props: Props): JSX.Element
                for (let fieldName of tableMetaData.fields.keys())
                {
                   const fieldMetaData = tableMetaData.fields.get(fieldName);
-                  if (NonEditableFieldUtils.isNotEditable(fieldMetaData) && !props.onSubmitCallback)
+                  if (NonEditableFieldUtils.isNotEditable(fieldMetaData) && !props.onSubmitCallback && !NonEditableFieldUtils.isSentWithANewRecord(tableMetaData, fieldName))
                   {
                      continue;
                   }
@@ -1134,6 +1151,7 @@ function EntityForm(props: Props): JSX.Element
             // if there's an on-load form adjuster, then run it //
             //////////////////////////////////////////////////////
             const materialDashboardTableMetaData = tableMetaData.supplementalTableMetaData?.get("materialDashboard");
+            const valuesBeforeAnythingChangedThem = {...initialValues};
             if (materialDashboardTableMetaData?.onLoadFormAdjuster)
             {
                await runOnLoadFormAdjuster(tableMetaData, initialValues, defaultDisplayValues);
@@ -1208,9 +1226,15 @@ function EntityForm(props: Props): JSX.Element
                {
                   initialValues[fieldMetaData.name] = ValueUtils.formatDateTimeValueForForm(initialValues[fieldMetaData.name]);
                }
+
+               if (fieldMetaData.type == QFieldType.DATE_TIME && valuesBeforeAnythingChangedThem[fieldMetaData.name])
+               {
+                  valuesBeforeAnythingChangedThem[fieldMetaData.name] = ValueUtils.formatDateTimeValueForForm(valuesBeforeAnythingChangedThem[fieldMetaData.name]);
+               }
             }
 
             setInitialValues(initialValues);
+            setValuesAtStart(valuesBeforeAnythingChangedThem);
 
             /////////////////////////////////////////////////////////
             // get formField and formValidation objects for Formik //
@@ -1373,6 +1397,19 @@ function EntityForm(props: Props): JSX.Element
     *******************************************************************************/
    const handleSubmit = async (values: any, actions: any) =>
    {
+      //////////////////////////////////////////////////////////////////////////////////////////////////////
+      // a form in which something changed a field that is not editable is not saved: the form does not   //
+      // send that field, so the save would be reported as a success without the value.  the form already //
+      // says so (above its fields); nothing is sent, and nothing is handed back to a form that opened    //
+      // this one.                                                                                        //
+      //////////////////////////////////////////////////////////////////////////////////////////////////////
+      if (getReasonSaveIsRefused(values))
+      {
+         actions.setSubmitting(false);
+         scrollToTopToShowAlert();
+         return;
+      }
+
       actions.setSubmitting(true);
 
       ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1410,8 +1447,12 @@ function EntityForm(props: Props): JSX.Element
             //////////////////////////////////////////////////////////////////////////////////////////////////////////////
             if (fieldMetaData.type === QFieldType.DATE_TIME && valuesToPost[fieldName])
             {
+               ////////////////////////////////////////////////////////////////////////////////////////////////////////
+               // (that is for an update, where the stored value stays.  a new record - a create, a copy - has no    //
+               // stored value: left out, an untouched date-time would be lost, so it is sent, to the minute.)       //
+               ////////////////////////////////////////////////////////////////////////////////////////////////////////
                console.log(`DateTime ${fieldName}: Initial value: [${initialValues[fieldName]}] -> [${valuesToPost[fieldName]}]`);
-               if (initialValues[fieldName] == valuesToPost[fieldName])
+               if (initialValues[fieldName] == valuesToPost[fieldName] && NonEditableFieldUtils.isUnchangedDateTimeLeftOut(isNewRecord))
                {
                   console.log(" - Is the same, so, deleting from the post");
                   delete (valuesToPost[fieldName]);
@@ -1446,12 +1487,18 @@ function EntityForm(props: Props): JSX.Element
          /////////////////////////////////////////////////////////////////////////////////////////////////////////////
          // send only what a person may set: no value for a field that is not editable (the record's key - which is //
          // in the request's path for an update, its dates, anything the backend decides) - whether the form holds  //
-         // one from the record being edited, from a default, from a form adjuster or from a field rule.  a backend //
-         // that holds a person's save to this refuses one that sets such a field; one that does not, did not need  //
-         // the record sent back whole.                                                                             //
+         // one from the record being edited or from a default.  a backend that holds a person's save to this       //
+         // refuses one that sets such a field; one that does not, did not need the record sent back whole.         //
+         // (a value that a form adjuster, a field rule or a widget put there is not left out without a word: the   //
+         // save was refused above.)  the key of a new record is sent, if the form was given one.                   //
          /////////////////////////////////////////////////////////////////////////////////////////////////////////////
          for (let fieldName of NonEditableFieldUtils.getFieldNamesNotToSend(nonEditableFieldNames, allFormFields))
          {
+            if (isNewRecord && NonEditableFieldUtils.isSentWithANewRecord(tableMetaData, fieldName))
+            {
+               continue;
+            }
+
             delete (valuesToPost[fieldName]);
          }
 
@@ -1606,6 +1653,23 @@ function EntityForm(props: Props): JSX.Element
 
 
    /*******************************************************************************
+    ** why this form cannot be saved with the values it holds, or null if it can be:
+    ** something other than the person (a form adjuster, a field rule, a widget)
+    ** changed a field that is not editable, which the form does not send.
+    *******************************************************************************/
+   function getReasonSaveIsRefused(values: { [key: string]: any }): string
+   {
+      if (!tableMetaData || valuesAtStart === null)
+      {
+         return (null);
+      }
+
+      const fieldNamesNotToSend = NonEditableFieldUtils.getFieldNamesNotToSend(nonEditableFieldNames, allFormFields);
+      return (NonEditableFieldUtils.getReasonSaveIsRefused(tableMetaData, fieldNamesNotToSend, valuesAtStart, values, isNewRecord));
+   }
+
+
+   /*******************************************************************************
     ** show why the backend refused a save: its message at the top of the form, as
     ** always - and, when it names fields (e.g., one that is not editable), the
     ** message for each such field by the field as well.
@@ -1701,6 +1765,16 @@ function EntityForm(props: Props): JSX.Element
       {
          for (let key in object)
          {
+            //////////////////////////////////////////////////////////////////////////////////////////////
+            // the key that a new record was given (it is sent with it) is not the key of a stored      //
+            // record: a widget that is handed it looks for that record (a child record list, for its   //
+            // children), does not find it, and the form does not open.  a new record has none to find. //
+            //////////////////////////////////////////////////////////////////////////////////////////////
+            if (isNewRecord && key == tableMetaData.primaryKeyField)
+            {
+               continue;
+            }
+
             formData.append(key, object[key]);
          }
       }
@@ -1919,9 +1993,17 @@ function EntityForm(props: Props): JSX.Element
                         ///////////////////////////////////////////////////////////////////
                         formikSetFieldValueFunction = setFieldValue;
 
+                        const saveRefusedReason = getReasonSaveIsRefused(values);
+
                         return (
                            <Form id={formId} autoComplete="off">
                               <ScrollToFirstError />
+
+                              {saveRefusedReason &&
+                                 <Box mb={3}>
+                                    <Alert severity="error" data-qqq-id="record-save-refused">{saveRefusedReason}</Alert>
+                                 </Box>
+                              }
 
                               <Box pb={3} pt={0}>
                                  <Card id={`${t1sectionName}`} sx={{overflow: "visible", pb: 2, scrollMarginTop: "100px"}} elevation={cardElevation} data-qqq-id={`record-${formMode}-header-${tableNameForId}`}>

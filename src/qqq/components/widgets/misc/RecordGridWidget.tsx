@@ -352,7 +352,7 @@ function RecordGridWidget({widgetMetaData, data, addNewRecordCallback, addNewRec
       /////////////////////////////////////////////////////////////////////////////////////////////////////////
       // a child cannot be added from here if it would have to be given a value for a field that is not      //
       // editable (the usual case: the field that joins it to this record) - a person's create cannot carry  //
-      // one.  so the add is not offered, and says why, rather than open a form that refuses.                //
+      // one.  so the add is not offered, and says why beside it, rather than open a form that refuses.      //
       //                                                                                                     //
       // where this widget opens the create form itself, that form is given these values, and the reason is  //
       // the one it would refuse with.  where the new row is handed to whoever shows this widget (the form   //
