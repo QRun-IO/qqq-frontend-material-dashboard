@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A field that is not editable is no longer sent when a record is saved.** A backend that holds a person's save to a field's `isEditable` refuses a save that sets such a field (400, `<Label> cannot be set.` / `<Label> cannot be changed.`), which made every Copy of a record in a table with such fields fail; an edit only worked because it sent the stored values back unchanged. Now:
+  - *Copy* starts from the values a person may set: not the source record's key, nor its values for fields that are not editable. Those fields are not on the form (as on a create) and are not sent.
+  - *Edit and create* send only the fields a person may set, not the whole record. An edit still shows a field that is not editable read-only, with its value. Child records sent with their parent carry their key and what a person may set.
+  - A create that is opened with a value for a field that is not editable (a `defaultValues` link, an "add child" preset) does not use that value, and the form says so. The backend's own default for such a field is left to the backend. A field that joins a child to a record it is created from must be editable in the table for that preset to be stored.
+  - *Bulk edit* does not offer a field that is not editable.
+  - When the backend refuses a save and names a field (`fieldErrors`, or the label in the message of the legacy data routes), its message is shown by the field as well as at the top of the form.
+
 
 ## [0.35.0] - 2025-12-29
 

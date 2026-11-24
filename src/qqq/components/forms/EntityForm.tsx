@@ -52,6 +52,7 @@ import RecordGridWidget, {ChildRecordListData} from "qqq/components/widgets/misc
 import RowBuilderWidget from "qqq/components/widgets/misc/RowBuilderWidget";
 import {FieldRule, FieldRuleAction, FieldRuleTrigger} from "qqq/models/fields/FieldRules";
 import HtmlUtils from "qqq/utils/HtmlUtils";
+import NonEditableFieldUtils from "qqq/utils/qqq/NonEditableFieldUtils";
 import {sanitizeId} from "qqq/utils/qqqIdUtils";
 import Client from "qqq/utils/qqq/Client";
 import TableUtils from "qqq/utils/qqq/TableUtils";
@@ -125,6 +126,7 @@ function EntityForm(props: Props): JSX.Element
 
    const [asyncLoadInited, setAsyncLoadInited] = useState(false);
    const [tableMetaData, setTableMetaData] = useState(null as QTableMetaData);
+   const [nonEditableFieldNames, setNonEditableFieldNames] = useState(new Set<string>());
    const [fieldRules, setFieldRules] = useState([] as FieldRule[]);
    const [metaData, setMetaData] = useState(null as QInstance);
    const [record, setRecord] = useState(null as QRecord);
@@ -934,6 +936,13 @@ function EntityForm(props: Props): JSX.Element
             ////////////////////////////////////////////////////////////////////////////////////////////
             const tableMetaData = (await qController.loadTableMetaData(tableName)).clone();
             setTableMetaData(tableMetaData);
+
+            /////////////////////////////////////////////////////////////////////////////////////////////////
+            // the fields that the table says a person may not set - as the table has them, before a form  //
+            // adjuster changes anything.  such a field is shown read-only (or not at all, when the record //
+            // is a new one), and no value is sent for it when the form is saved.                          //
+            /////////////////////////////////////////////////////////////////////////////////////////////////
+            setNonEditableFieldNames(NonEditableFieldUtils.getNonEditableFieldNames(tableMetaData));
             recordAnalytics({location: window.location, title: (props.isCopy ? "Copy" : props.id ? "Edit" : "New") + ": " + tableMetaData.label});
 
             setupFieldRules(tableMetaData);
@@ -960,14 +969,22 @@ function EntityForm(props: Props): JSX.Element
                   setPageHeader(`${titleVerb} ${tableMetaData?.label}: ${record?.recordLabel}`);
                }
 
-               tableMetaData.fields.forEach((fieldMetaData, key) =>
+               if (props.isCopy)
                {
-                  if (props.isCopy && fieldMetaData.name == tableMetaData.primaryKeyField)
+                  ///////////////////////////////////////////////////////////////////////////////////////////
+                  // a copy starts from the values a person may set - not the key of the record it is made //
+                  // from, nor that record's values for fields that are not editable (its dates, whatever  //
+                  // the backend decides): those are not on the form, and the new record gets its own.     //
+                  ///////////////////////////////////////////////////////////////////////////////////////////
+                  Object.assign(initialValues, NonEditableFieldUtils.getValuesForCopy(tableMetaData, record.values));
+               }
+               else
+               {
+                  tableMetaData.fields.forEach((fieldMetaData, key) =>
                   {
-                     return;
-                  }
-                  initialValues[key] = record.values.get(key);
-               });
+                     initialValues[key] = record.values.get(key);
+                  });
+               }
 
                /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
                // these checks are only for updating records, if copying, it is actually an insert, which is checked after this block //
@@ -999,15 +1016,38 @@ function EntityForm(props: Props): JSX.Element
 
                ////////////////////////////////////////////////////////////////////////////////////////////////
                // if default values were supplied for a new record, then populate initialValues, for formik. //
+               //                                                                                            //
+               // but not for a field that is not editable: it is not on this form, and this form does not   //
+               // send a value for it.  its own default is the backend's to apply; a value that was given    //
+               // for it (in a link, or by the screen that opened this form) is not used, and we say so.     //
+               // (a form that hands its values back to the form that opened it - a child record's - keeps   //
+               // them all: that form needs the row whole, e.g., its key, and decides what is sent.)         //
                ////////////////////////////////////////////////////////////////////////////////////////////////
+               const labelsOfFieldsWhoseGivenValueIsNotUsed: string[] = [];
                for (let fieldName of tableMetaData.fields.keys())
                {
                   const fieldMetaData = tableMetaData.fields.get(fieldName);
+                  if (!fieldMetaData.isEditable && !props.onSubmitCallback)
+                  {
+                     if (defaultValues && defaultValues[fieldName])
+                     {
+                        labelsOfFieldsWhoseGivenValueIsNotUsed.push(fieldMetaData.label ?? fieldName);
+                     }
+                     continue;
+                  }
+
                   const defaultValue = (defaultValues && defaultValues[fieldName]) ? defaultValues[fieldName] : fieldMetaData.defaultValue;
                   if (defaultValue)
                   {
                      initialValues[fieldName] = defaultValue;
                   }
+               }
+
+               if (labelsOfFieldsWhoseGivenValueIsNotUsed.length > 0)
+               {
+                  setWarningContent(labelsOfFieldsWhoseGivenValueIsNotUsed.length == 1
+                     ? `${labelsOfFieldsWhoseGivenValueIsNotUsed[0]} is not editable, so the value that was given for it is not used.`
+                     : `${labelsOfFieldsWhoseGivenValueIsNotUsed.join(", ")} are not editable, so the values that were given for them are not used.`);
                }
 
                /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1017,6 +1057,11 @@ function EntityForm(props: Props): JSX.Element
                for (let fieldName of tableMetaData.fields.keys())
                {
                   const fieldMetaData = tableMetaData.fields.get(fieldName);
+                  if (!fieldMetaData.isEditable && !props.onSubmitCallback)
+                  {
+                     continue;
+                  }
+
                   const defaultValue = (defaultValues && defaultValues[fieldName]) ? defaultValues[fieldName] : fieldMetaData.defaultValue;
                   if (defaultValue && fieldMetaData.possibleValueSourceName)
                   {
@@ -1279,6 +1324,11 @@ function EntityForm(props: Props): JSX.Element
          return;
       }
 
+      /////////////////////////////////////////////////////////////////////////////////
+      // what the backend said about fields when it last refused a save is now stale //
+      /////////////////////////////////////////////////////////////////////////////////
+      actions.setStatus(undefined);
+
       await (async () =>
       {
          /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1333,6 +1383,18 @@ function EntityForm(props: Props): JSX.Element
             }
          }
 
+         /////////////////////////////////////////////////////////////////////////////////////////////////////////////
+         // send only what a person may set: no value for a field that is not editable (the record's key - which is //
+         // in the request's path for an update, its dates, anything the backend decides) - whether the form holds  //
+         // one from the record being edited, from a default, from a form adjuster or from a field rule.  a backend //
+         // that holds a person's save to this refuses one that sets such a field; one that does not, did not need  //
+         // the record sent back whole.                                                                             //
+         /////////////////////////////////////////////////////////////////////////////////////////////////////////////
+         for (let fieldName of NonEditableFieldUtils.getFieldNamesNotToSend(nonEditableFieldNames, allFormFields))
+         {
+            delete (valuesToPost[fieldName]);
+         }
+
          const associationsToPost: any = {};
          let haveAssociationsToPost = false;
          for (let name of Object.keys(childListWidgetData))
@@ -1353,11 +1415,21 @@ function EntityForm(props: Props): JSX.Element
             ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
             if (childListWidgetData[name].queryOutput.records)
             {
+               const childTableMetaData = await loadChildTableMetaData(childListWidgetData[name]);
+
                associationsToPost[manageAssociationName] = [];
                haveAssociationsToPost = true;
                for (let i = 0; i < childListWidgetData[name].queryOutput?.records?.length; i++)
                {
-                  associationsToPost[manageAssociationName].push(childListWidgetData[name].queryOutput.records[i].values);
+                  ///////////////////////////////////////////////////////////////////////////////////////////////////////
+                  // a child record is sent with what a person may set too - plus its key, which says which record the //
+                  // values are for (a row without one is a new record).  the field that joins it to this record is    //
+                  // set by the backend from this record, so it is not missed if it is not editable.                   //
+                  ///////////////////////////////////////////////////////////////////////////////////////////////////////
+                  const childValues = childListWidgetData[name].queryOutput.records[i].values;
+                  associationsToPost[manageAssociationName].push(childTableMetaData
+                     ? NonEditableFieldUtils.withoutValuesFor(childValues, NonEditableFieldUtils.getNonEditableFieldNames(childTableMetaData), [childTableMetaData.primaryKeyField])
+                     : childValues);
                }
             }
          }
@@ -1420,8 +1492,7 @@ function EntityForm(props: Props): JSX.Element
                   }
                   else
                   {
-                     setAlertContent(error.message);
-                     scrollToTopToShowAlert();
+                     showRefusedSave(error, actions);
                   }
                });
          }
@@ -1466,13 +1537,54 @@ function EntityForm(props: Props): JSX.Element
                   }
                   else
                   {
-                     setAlertContent(error.message);
-                     scrollToTopToShowAlert();
+                     showRefusedSave(error, actions);
                   }
                });
          }
       })();
    };
+
+
+   /*******************************************************************************
+    ** show why the backend refused a save: its message at the top of the form, as
+    ** always - and, when it names fields (e.g., one that is not editable), the
+    ** message for each such field by the field as well.
+    *******************************************************************************/
+   function showRefusedSave(error: any, actions: any)
+   {
+      const fieldErrors = NonEditableFieldUtils.getFieldErrorsFromRefusedSave(error, tableMetaData);
+      if (Object.keys(fieldErrors).length > 0)
+      {
+         actions.setStatus({fieldErrors: fieldErrors});
+      }
+
+      setAlertContent(error.message);
+      scrollToTopToShowAlert();
+   }
+
+
+   /*******************************************************************************
+    ** the meta data of the table whose records a child-record-list widget holds,
+    ** or null if it is not to be had (in which case its rows are sent as they are).
+    *******************************************************************************/
+   async function loadChildTableMetaData(widgetData: any): Promise<QTableMetaData>
+   {
+      const childTableName = widgetData?.childFrontendTableMetaData?.name ?? widgetData?.childTableMetaData?.name;
+      if (!childTableName)
+      {
+         return (null);
+      }
+
+      try
+      {
+         return (await qController.loadTableMetaData(childTableName));
+      }
+      catch (e)
+      {
+         console.log(`Could not load meta data for child table ${childTableName}; sending its rows as they are.`);
+         return (null);
+      }
+   }
 
 
    /*******************************************************************************

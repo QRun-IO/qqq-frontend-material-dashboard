@@ -74,6 +74,7 @@ import ProcessWidgetBlockUtils from "qqq/pages/processes/ProcessWidgetBlockUtils
 import {TABLE_VARIANT_LOCAL_STORAGE_KEY_ROOT} from "qqq/pages/records/query/RecordQuery";
 import {AnalyticsModel} from "qqq/utils/analytics/AnalyticsUtils";
 import Client from "qqq/utils/qqq/Client";
+import NonEditableFieldUtils from "qqq/utils/qqq/NonEditableFieldUtils";
 import ProcessUtils from "qqq/utils/qqq/ProcessUtils";
 import TableUtils from "qqq/utils/qqq/TableUtils";
 import ValueUtils from "qqq/utils/qqq/ValueUtils";
@@ -1168,6 +1169,15 @@ function ProcessRun({process, table, defaultProcessValues, isModal, isWidget, is
             let inputField = new QFieldMetaData(processValues.inputFieldList[i]);
             rs.push(inputField);
          }
+      }
+
+      //////////////////////////////////////////////////////////////////////////////////////////////////////
+      // a bulk edit offers only fields a person may set: a field that is not editable gets no switch and //
+      // no input, and is never among the fields this screen says are to be changed.                      //
+      //////////////////////////////////////////////////////////////////////////////////////////////////////
+      if (activeStep && doesStepHaveComponent(activeStep, QComponentType.BULK_EDIT_FORM))
+      {
+         rs = NonEditableFieldUtils.getFieldsOfferedForBulkEdit(rs, tableMetaData);
       }
 
       return (rs);

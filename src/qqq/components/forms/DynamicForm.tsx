@@ -120,7 +120,7 @@ interface Props
 function QDynamicForm({formData, formLabel, fieldNamesToInclude, bulkEditMode, bulkEditSwitchChangeHandler, record, helpRoles, helpContentKeyPrefix, setFormFields, updateSections, processUUID, valueChangedCallback}: Props): JSX.Element
 {
    const {formFields: origFormFields, errors, touched} = formData;
-   const {setFieldValue, values} = useFormikContext<Record<string, any>>();
+   const {setFieldValue, values, status} = useFormikContext<Record<string, any>>();
 
    const [formAdjustmentCounter, setFormAdjustmentCounter] = useState(0);
 
@@ -428,6 +428,13 @@ function QDynamicForm({formData, formLabel, fieldNamesToInclude, bulkEditMode, b
 
                      const labelElement = <DynamicFormFieldLabel name={fieldName} label={field.label} />;
 
+                     ///////////////////////////////////////////////////////////////////////////////////////////////
+                     // if the backend refused the last save and named this field (the form's owner puts that in  //
+                     // formik's status), show its message here, by the field - also if the field is read-only.   //
+                     ///////////////////////////////////////////////////////////////////////////////////////////////
+                     const refusedSaveMessage: string = status?.fieldErrors?.[fieldName];
+                     const refusedSaveElement = refusedSaveMessage ? <DynamicFormFieldRefusedSaveMessage name={fieldName} message={refusedSaveMessage} /> : null;
+
                      let itemLG = (field?.fieldMetaData?.gridColumns && field?.fieldMetaData?.gridColumns > 0) ? field.fieldMetaData.gridColumns : 6;
                      let itemXS = 12;
                      let itemSM = 6;
@@ -450,6 +457,7 @@ function QDynamicForm({formData, formLabel, fieldNamesToInclude, bulkEditMode, b
                            <Grid item className={visibilityClassName} lg={itemLG} xs={itemXS} sm={itemSM} flexDirection="column" key={fieldName + "-" + formAdjustmentCounter}>
                               {labelElement}
                               <FileInputField field={field} record={record} errorMessage={errors[fieldName]} />
+                              {refusedSaveElement}
                            </Grid>
                         );
                      }
@@ -480,6 +488,7 @@ function QDynamicForm({formData, formLabel, fieldNamesToInclude, bulkEditMode, b
                                  onChange={(newValue: any) => handleFieldChange(fieldName, newValue)}
                                  processUUID={processUUID}
                               />
+                              {refusedSaveElement}
                               {formattedHelpContent}
                            </Grid>
                         );
@@ -508,6 +517,7 @@ function QDynamicForm({formData, formLabel, fieldNamesToInclude, bulkEditMode, b
                               additionalCallbacks={{onBlur: (event) => considerRunningFormAdjusterOnBlur(fieldName, event)}}
                               otherValues={values}
                            />
+                           {refusedSaveElement}
                            {formattedHelpContent}
                         </Grid>
                      );
@@ -538,6 +548,27 @@ export function DynamicFormFieldLabel({name, label}: DynamicFormFieldLabelProps)
 {
    return (<Box fontSize="1rem" fontWeight="500" marginBottom="0.25rem">
       <label htmlFor={name}>{label}</label>
+   </Box>);
+}
+
+
+interface DynamicFormFieldRefusedSaveMessageProps
+{
+   name: string;
+   message: string;
+}
+
+/***************************************************************************
+ * What the backend said about one field when it refused a save - shown by
+ * the field, in the style of the form's own validation messages (but not
+ * marked as one of those: the form scrolls to them, and to its alert for this).
+ ***************************************************************************/
+export function DynamicFormFieldRefusedSaveMessage({name, message}: DynamicFormFieldRefusedSaveMessageProps): JSX.Element
+{
+   return (<Box mt={-0.75} mb={1.5}>
+      <MDTypography component="div" variant="caption" color="error" fontWeight="regular">
+         <div className="fieldErrorMessage"><span data-refused-save-field={name} role="alert">{message}</span></div>
+      </MDTypography>
    </Box>);
 }
 
