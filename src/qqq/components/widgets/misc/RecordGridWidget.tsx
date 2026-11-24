@@ -32,6 +32,7 @@ import Widget, {AddNewRecordButton, LabelComponent, WidgetData} from "qqq/compon
 import DataGridUtils from "qqq/utils/DataGridUtils";
 import HtmlUtils from "qqq/utils/HtmlUtils";
 import Client from "qqq/utils/qqq/Client";
+import NonEditableFieldUtils from "qqq/utils/qqq/NonEditableFieldUtils";
 import ValueUtils from "qqq/utils/qqq/ValueUtils";
 import React, {useEffect, useRef, useState} from "react";
 import {Link, useNavigate} from "react-router-dom";
@@ -56,6 +57,7 @@ interface Props
    widgetMetaData: QWidgetMetaData,
    data: ChildRecordListData,
    addNewRecordCallback?: () => void,
+   addNewRecordRefusedReason?: string | (() => string),
    disableRowClick: boolean,
    allowRecordEdit: boolean,
    editRecordCallback?: (rowIndex: number) => void,
@@ -76,7 +78,21 @@ RecordGridWidget.defaultProps =
 
 const qController = Client.getInstance();
 
-function RecordGridWidget({widgetMetaData, data, addNewRecordCallback, disableRowClick, allowRecordEdit, editRecordCallback, allowRecordDelete, deleteRecordCallback, gridOnly, gridDensity, parentRecord}: Props): JSX.Element
+
+/***************************************************************************
+ * The meta data of the table whose records a child record list holds, out
+ * of the widget's data (see getTableMetaDataFromWidgetData, in the widget,
+ * for the forms it comes in).
+ ***************************************************************************/
+export function getChildTableMetaDataFromWidgetData(data: ChildRecordListData): QTableMetaData
+{
+   return data.childFrontendTableMetaData ?
+      (data.childFrontendTableMetaData instanceof QTableMetaData ? data.childFrontendTableMetaData as QTableMetaData : new QTableMetaData(data.childFrontendTableMetaData)) :
+      (data.childTableMetaData instanceof QTableMetaData ? data.childTableMetaData as QTableMetaData : new QTableMetaData(data.childTableMetaData));
+}
+
+
+function RecordGridWidget({widgetMetaData, data, addNewRecordCallback, addNewRecordRefusedReason, disableRowClick, allowRecordEdit, editRecordCallback, allowRecordDelete, deleteRecordCallback, gridOnly, gridDensity, parentRecord}: Props): JSX.Element
 {
    const instance = useRef({timer: null});
    const [rows, setRows] = useState([]);
@@ -111,9 +127,7 @@ function RecordGridWidget({widgetMetaData, data, addNewRecordCallback, disableRo
     ***************************************************************************/
    function getTableMetaDataFromWidgetData(data: ChildRecordListData): QTableMetaData
    {
-      return data.childFrontendTableMetaData ?
-         (data.childFrontendTableMetaData instanceof QTableMetaData ? data.childFrontendTableMetaData as QTableMetaData : new QTableMetaData(data.childFrontendTableMetaData)) :
-         (data.childTableMetaData instanceof QTableMetaData ? data.childTableMetaData as QTableMetaData : new QTableMetaData(data.childTableMetaData));
+      return (getChildTableMetaDataFromWidgetData(data));
    }
 
 
@@ -335,7 +349,19 @@ function RecordGridWidget({widgetMetaData, data, addNewRecordCallback, disableRo
          }
       }
 
-      labelAdditionalComponentsRight.push(new AddNewRecordButton(getTableMetaDataFromWidgetData(data), defaultValuesForNewChildRecords, "Add new", disabledFields, addNewRecordCallback));
+      /////////////////////////////////////////////////////////////////////////////////////////////////////////
+      // a child cannot be added from here if it would have to be given a value for a field that is not      //
+      // editable (the usual case: the field that joins it to this record) - a person's create cannot carry  //
+      // one.  so the add is not offered, and says why, rather than open a form that refuses.                //
+      //                                                                                                     //
+      // where this widget opens the create form itself, that form is given these values, and the reason is  //
+      // the one it would refuse with.  where the new row is handed to whoever shows this widget (the form   //
+      // of the parent record, which sends its child records with it; a process), they say if it is refused. //
+      /////////////////////////////////////////////////////////////////////////////////////////////////////////
+      const childTable = getTableMetaDataFromWidgetData(data);
+      const refusedReason = addNewRecordCallback ? addNewRecordRefusedReason : NonEditableFieldUtils.getReasonCreateIsRefused(childTable, defaultValuesForNewChildRecords);
+
+      labelAdditionalComponentsRight.push(new AddNewRecordButton(childTable, defaultValuesForNewChildRecords, "Add new", disabledFields, addNewRecordCallback, refusedReason));
    }
 
 

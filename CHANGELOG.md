@@ -7,13 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A create that would have to carry a value for a field that is not editable is refused, before anything is sent.** A new record can be given a value by a `#/defaultValues=` link, or by the "Add new" of a child record list, which gives the child the key of its parent and any values copied from the parent (`defaultValuesForNewChildRecordsFromParentFields`). Where such a value is for a field that is not editable, the form shows the reason in place of its inputs (`<Table> cannot be created from here: <Field> is not editable.`), and nothing is sent or saved. Before, the form sent the value: a backend that holds a person's save to a field's `isEditable` refused the save, and one that does not stored the value.
+  - "Add new" on a child record list is shown but not offered where the form would refuse, and gives the same reason on hover.
+  - **Check your tables:** a table whose records are added from their parent's screen needs the field that joins them to the parent to be editable in the meta data. The form still shows it disabled, as it always did. Children that are managed in the parent's form and sent with it (`manageAssociationName`) need nothing, because the backend joins them to their parent; there, "Add new" is not offered only where the new child would be given a value copied from the parent for a field that is not editable.
+  - No value, blank text and the field's own default are not such values: nothing has to be sent for the record to have them.
+- **A copy says what it did not copy, and is refused where it could not be saved.** A copy does not take the values of the record it is made from for fields that are not editable (see Fixed). The form now names those fields (`Not copied, because it is not editable: Status.`); the key, `createDate` and `modifyDate` are not named, since a new record never has those from another. A copy that cannot be saved without such a value (the field is required, and the record has a value for it that is not the field's own default) is refused with the reason (`<Table> cannot be copied: <Field> is not editable, and a copy cannot be saved without it.`), and nothing is sent.
+
 ### Fixed
 - **A field that is not editable is no longer sent when a record is saved.** A backend that holds a person's save to a field's `isEditable` refuses a save that sets such a field (400, `<Label> cannot be set.` / `<Label> cannot be changed.`), which made every Copy of a record in a table with such fields fail; an edit only worked because it sent the stored values back unchanged. Now:
   - *Copy* starts from the values a person may set: not the source record's key, nor its values for fields that are not editable. Those fields are not on the form (as on a create) and are not sent.
   - *Edit and create* send only the fields a person may set, not the whole record. An edit still shows a field that is not editable read-only, with its value. Child records sent with their parent carry their key and what a person may set.
-  - A create that is opened with a value for a field that is not editable (a `defaultValues` link, an "add child" preset) does not use that value, and the form says so. The backend's own default for such a field is left to the backend. A field that joins a child to a record it is created from must be editable in the table for that preset to be stored.
+  - A field is not editable only when its meta data says so (`isEditable: false`). A field whose meta data does not say (an older backend) is sent as it always was.
   - *Bulk edit* does not offer a field that is not editable.
-  - When the backend refuses a save and names a field (`fieldErrors`, or the label in the message of the legacy data routes), its message is shown by the field as well as at the top of the form.
+  - When the backend refuses a save and names a field (`fieldErrors`, or the label in the message of the legacy data routes), its message is shown by the field as well as at the top of the form. The message of the legacy data routes names a field by its label only, so where two fields that are not editable share a label it is shown by both.
 
 
 ## [0.35.0] - 2025-12-29

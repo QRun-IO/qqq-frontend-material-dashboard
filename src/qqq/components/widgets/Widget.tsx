@@ -256,9 +256,17 @@ export class AddNewRecordButton extends LabelComponent
    defaultValues: any;
    disabledFields: any;
    addNewRecordCallback?: () => void;
+   refusedReason?: string | (() => string);
 
 
-   constructor(table: QTableMetaData, defaultValues: any, label: string = "Add new", disabledFields: any = defaultValues, addNewRecordCallback?: () => void)
+   /***************************************************************************
+    * refusedReason: why a record cannot be added from here (e.g., the field
+    * that would join it to its parent is not editable), or a function that
+    * says so when the button is drawn (what it depends on can change after
+    * the button was made).  When there is one, the button is shown but not
+    * offered, and says why on hover.
+    ***************************************************************************/
+   constructor(table: QTableMetaData, defaultValues: any, label: string = "Add new", disabledFields: any = defaultValues, addNewRecordCallback?: () => void, refusedReason?: string | (() => string))
    {
       super();
       this.table = table;
@@ -266,6 +274,7 @@ export class AddNewRecordButton extends LabelComponent
       this.defaultValues = defaultValues;
       this.disabledFields = disabledFields;
       this.addNewRecordCallback = addNewRecordCallback;
+      this.refusedReason = refusedReason;
    }
 
    openEditForm = (navigate: any, table: QTableMetaData, id: any = null, defaultValues: any, disabledFields: any) =>
@@ -275,6 +284,20 @@ export class AddNewRecordButton extends LabelComponent
 
    render = (args: LabelComponentRenderArgs): JSX.Element =>
    {
+      const refusedReason = typeof this.refusedReason === "function" ? this.refusedReason() : this.refusedReason;
+      if (refusedReason)
+      {
+         return (
+            <Typography variant="body2" p={2} pr={0} display="inline" position="relative" top="-0.5rem">
+               <Tooltip title={refusedReason}>
+                  <span data-qqq-id="add-new-record-refused">
+                     <Button sx={{mt: 0.75}} disabled>{this.label}</Button>
+                  </span>
+               </Tooltip>
+            </Typography>
+         );
+      }
+
       return (
          <Typography variant="body2" p={2} pr={0} display="inline" position="relative" top="-0.5rem">
             <Button sx={{mt: 0.75}} onClick={() => this.addNewRecordCallback ? this.addNewRecordCallback() : this.openEditForm(args.navigate, this.table, null, this.defaultValues, this.disabledFields)}>{this.label}</Button>
