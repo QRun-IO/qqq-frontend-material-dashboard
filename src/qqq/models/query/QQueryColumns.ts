@@ -116,9 +116,14 @@ export default class QQueryColumns
    {
       const [field, tableForField] = TableUtils.getFieldAndTable(table, fieldName)
 
-      if(!field)
+      /////////////////////////////////////////////////////////////////////////////////////
+      // e.g., the data grid's synthetic selection column ("__check__") has no field     //
+      // metadata - for those (or anything else we can't find), don't add a column.      //
+      /////////////////////////////////////////////////////////////////////////////////////
+      if(!field || !tableForField)
       {
          console.warn(`Couldn't find field ${fieldName} in tableMetaData - so not adding a column for it`);
+         return;
       }
 
       let column: Column;

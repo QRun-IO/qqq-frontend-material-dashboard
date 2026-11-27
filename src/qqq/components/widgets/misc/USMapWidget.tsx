@@ -23,6 +23,7 @@ import {Box, Grid} from "@mui/material";
 import {VectorMap} from "@react-jvectormap/core";
 import {usAea} from "@react-jvectormap/unitedstates";
 import React, {useEffect, useState} from "react";
+import {buildMapMarkers} from "qqq/components/widgets/misc/USMapMarkers";
 import Client from "qqq/utils/qqq/Client";
 
 
@@ -38,7 +39,8 @@ export interface MapMarkerData
 export interface USMapWidgetData
 {
    height: string;
-   markers?: MapMarkerData[];
+   mapMarkerList?: MapMarkerData[]; // what the backend's USMapWidgetData serializes
+   markers?: MapMarkerData[]; // alternate name, accepted for compatibility
 }
 
 
@@ -69,6 +71,8 @@ function USMapWidget(props: Props, ): JSX.Element
       })();
    }, []);
 
+   const markers = buildMapMarkers(props.data);
+
    return (
       <Grid container>
          <Grid item xs={12} sx={{height: props.data?.height}}>
@@ -76,25 +80,13 @@ function USMapWidget(props: Props, ): JSX.Element
                props.data?.height && (
                   <Box mt={3} sx={{height: "100%"}}>
                      <VectorMap
+                        key={JSON.stringify(markers)}
                         map={usAea}
                         zoomOnScroll={false}
                         zoomButtons={false}
                         markersSelectable
                         backgroundColor="transparent"
-                        markers={[
-                           {
-                              name: "edison",
-                              latLng: [40.5274, -74.3933],
-                           },
-                           {
-                              name: "stockton",
-                              latLng: [37.975556, -121.300833],
-                           },
-                           {
-                              name: "patterson",
-                              latLng: [37.473056, -121.132778],
-                           },
-                        ]}
+                        markers={markers}
                         regionStyle={{
                            initial: {
                               fill: "#dee2e7",

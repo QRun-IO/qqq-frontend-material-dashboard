@@ -24,7 +24,7 @@ import QDynamicFormField from "qqq/components/forms/DynamicFormField";
 import DynamicFormUtils from "qqq/components/forms/DynamicFormUtils";
 import BlockElementWrapper from "qqq/components/widgets/blocks/BlockElementWrapper";
 import {StandardBlockComponentProps} from "qqq/components/widgets/blocks/BlockModels";
-import React, {SyntheticEvent, useState} from "react";
+import React, {SyntheticEvent, useId, useState} from "react";
 
 /*******************************************************************************
  ** Block that renders ... a text input
@@ -33,6 +33,12 @@ import React, {SyntheticEvent, useState} from "react";
 export default function InputFieldBlock({widgetMetaData, data, actionCallback}: StandardBlockComponentProps): JSX.Element
 {
    const [blurCount, setBlurCount] = useState(0)
+
+   /////////////////////////////////////////////////////////////////////////////////////////
+   // the input gets this (unique per block) id, and the label targets it - rather than   //
+   // the field's name, which is not the id of any element (and could repeat on a page).  //
+   /////////////////////////////////////////////////////////////////////////////////////////
+   const inputId = `inputFieldBlock-${useId()}`;
 
    const fieldMetaData = new QFieldMetaData(data.values.fieldMetaData);
    const dynamicField = DynamicFormUtils.getDynamicField(fieldMetaData);
@@ -111,7 +117,7 @@ export default function InputFieldBlock({widgetMetaData, data, actionCallback}: 
    }
 
    const labelElement = <Box fontSize="1rem" fontWeight="500" marginBottom="0.25rem">
-      <label htmlFor={fieldMetaData.name}>{fieldMetaData.label}</label>
+      <label htmlFor={inputId}>{fieldMetaData.label}</label>
    </Box>
 
    return (
@@ -120,6 +126,7 @@ export default function InputFieldBlock({widgetMetaData, data, actionCallback}: 
             <>
                {labelElement}
                <QDynamicFormField
+                  id={inputId}
                   name={fieldMetaData.name}
                   displayFormat={null}
                   label=""
