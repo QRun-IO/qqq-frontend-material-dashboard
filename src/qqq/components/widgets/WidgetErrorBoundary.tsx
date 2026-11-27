@@ -91,7 +91,7 @@ export default class WidgetErrorBoundary extends Component<Props, State>
          return (
             <Box sx={{width: "100%"}} data-qqq-id="widget-render-error">
                <Alert severity="error">
-                  {this.props.label ? `${this.props.label}: ` : ""}This widget's data could not be displayed.
+                  {this.props.label ? `${this.props.label}: ` : ""}This widget&apos;s data could not be displayed.
                </Alert>
             </Box>
          );
