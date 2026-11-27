@@ -5,18 +5,17 @@
  * contact@kingsrook.com
  * https://github.com/Kingsrook/
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as
- * published by the Free Software Foundation, either version 3 of the
- * License, or (at your option) any later version.
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
+ *     https://www.apache.org/licenses/LICENSE-2.0
  *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 
 import {Alert, Button, CircularProgress, Icon, TablePagination} from "@mui/material";
@@ -50,7 +49,6 @@ import FormData from "form-data";
 import {Form, Formik} from "formik";
 import parse from "html-react-parser";
 import QContext from "QContext";
-import colors from "qqq/assets/theme/base/colors";
 import linearGradient from "qqq/assets/theme/functions/linearGradient";
 import {preferredColorNameInfoOrPrimary} from "qqq/assets/theme/functions/preferInfoColorToPrimaryColor";
 import {QAlternateButton, QCancelButton, QSubmitButton} from "qqq/components/buttons/DefaultButtons";
@@ -74,8 +72,9 @@ import {ChildRecordListData} from "qqq/components/widgets/misc/RecordGridWidget"
 import BaseLayout from "qqq/layouts/BaseLayout";
 import ProcessWidgetBlockUtils from "qqq/pages/processes/ProcessWidgetBlockUtils";
 import {TABLE_VARIANT_LOCAL_STORAGE_KEY_ROOT} from "qqq/pages/records/query/RecordQuery";
-import {AnalyticsModel} from "qqq/utils/GoogleAnalyticsUtils";
+import {AnalyticsModel} from "qqq/utils/analytics/AnalyticsUtils";
 import Client from "qqq/utils/qqq/Client";
+import ProcessUtils from "qqq/utils/qqq/ProcessUtils";
 import TableUtils from "qqq/utils/qqq/TableUtils";
 import ValueUtils from "qqq/utils/qqq/ValueUtils";
 import React, {useContext, useEffect, useRef, useState} from "react";
@@ -624,8 +623,8 @@ function ProcessRun({process, table, defaultProcessValues, isModal, isWidget, is
                </MDTypography>
                <Box component="div" py={3}>
                   <Grid container justifyContent="flex-end" spacing={3}>
-                     {isModal ? <QCancelButton onClickHandler={() => handleCancelClicked(true)} disabled={false} label="Close" />
-                        : !isWidget && <QCancelButton onClickHandler={() => handleCancelClicked(true)} disabled={false} />
+                     {isModal ? <QCancelButton onClickHandler={() => handleCancelClicked(true)} disabled={false} label="Close" qqqId="close" />
+                        : !isWidget && <QCancelButton onClickHandler={() => handleCancelClicked(true)} disabled={false} qqqId="cancel" />
                      }
                   </Grid>
                </Box>
@@ -1903,21 +1902,20 @@ function ProcessRun({process, table, defaultProcessValues, isModal, isWidget, is
 
          if (urlSearchParams.get("defaultProcessValues"))
          {
-            if (!defaultProcessValues)
+            try
             {
-               defaultProcessValues = {};
+               defaultProcessValues = ProcessUtils.mergeDefaultValues(defaultProcessValues, urlSearchParams.get("defaultProcessValues"));
             }
-
-            const values = JSON.parse(urlSearchParams.get("defaultProcessValues"));
-            for (let key in values)
+            catch (e)
             {
-               defaultProcessValues[key] = values[key];
+               setProcessError("Invalid process default values.");
+               return;
             }
          }
 
          if (defaultProcessValues)
          {
-            for (let key in defaultProcessValues)
+            for (const key of Object.keys(defaultProcessValues))
             {
                formData.append(key, defaultProcessValues[key]);
             }
@@ -2183,18 +2181,21 @@ function ProcessRun({process, table, defaultProcessValues, isModal, isWidget, is
 
    let nextButtonLabel = "Next";
    let nextButtonIcon = "arrow_forward";
+   let nextButtonQqqId = "next";
    if (overrideOnLastStep !== null)
    {
       if (overrideOnLastStep)
       {
          nextButtonLabel = "Submit";
          nextButtonIcon = "check";
+         nextButtonQqqId = "submit";
       }
    }
    else if (onLastStep)
    {
       nextButtonLabel = "Submit";
       nextButtonIcon = "check";
+      nextButtonQqqId = "submit";
    }
 
    const form = (
@@ -2270,6 +2271,7 @@ function ProcessRun({process, table, defaultProcessValues, isModal, isWidget, is
                                           onClickHandler={() => handleCancelClicked(true)}
                                           label={isModal ? "Close" : "Return"}
                                           iconName={isModal ? "cancel" : "arrow_back"}
+                                          qqqId={isModal ? "close" : "return"}
                                           disabled={isSubmitting} />
                                     }
                                     {
@@ -2278,17 +2280,17 @@ function ProcessRun({process, table, defaultProcessValues, isModal, isWidget, is
                                              <Grid container justifyContent="flex-end" spacing={3}>
                                                 {
                                                    !isWidget && (
-                                                      <QCancelButton onClickHandler={() => handleCancelClicked(false)} disabled={isSubmitting} />
+                                                      <QCancelButton onClickHandler={() => handleCancelClicked(false)} disabled={isSubmitting} qqqId="cancel" />
                                                    )
                                                 }
 
                                                 {backStepName ? (
-                                                   <QAlternateButton label="Back" onClick={handleBack} disabled={isSubmitting} iconName="arrow_back" />
+                                                   <QAlternateButton label="Back" onClick={handleBack} disabled={isSubmitting} iconName="arrow_back" qqqId="back" />
                                                 ) : (
                                                    <Box />
                                                 )}
 
-                                                <QSubmitButton label={nextButtonLabel} iconName={nextButtonIcon} disabled={isSubmitting} />
+                                                <QSubmitButton label={nextButtonLabel} iconName={nextButtonIcon} disabled={isSubmitting} qqqId={nextButtonQqqId} />
                                              </Grid>
                                           </Box>
                                        )
