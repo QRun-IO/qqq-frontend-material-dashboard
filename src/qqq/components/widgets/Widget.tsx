@@ -34,8 +34,10 @@ import parse from "html-react-parser";
 import QContext from "QContext";
 import {preferredInfoOrPrimaryColorVarExpression} from "qqq/assets/theme/functions/preferInfoColorToPrimaryColor";
 import colors from "qqq/assets/theme/base/colors";
-import HelpContent, {hasHelpContent} from "qqq/components/misc/HelpContent";
+import HelpContent, {hasHelpContent, HelpTooltipIcon, SectionHelpContext} from "qqq/components/misc/HelpContent";
+import {sanitizeId} from "qqq/utils/qqqIdUtils";
 import WidgetDropdownMenu, {DropdownOption} from "qqq/components/widgets/components/WidgetDropdownMenu";
+import {shouldStoreDropdownSelections} from "qqq/components/widgets/WidgetDropdownStorage";
 import {WidgetUtils} from "qqq/components/widgets/WidgetUtils";
 import HtmlUtils from "qqq/utils/HtmlUtils";
 import {resolveAssetUrl} from "qqq/utils/PathUtils";
@@ -312,7 +314,7 @@ export class Dropdown extends LabelComponent
       const label = `Select ${this.label}`;
       let defaultValue = null;
       const localStorageKey = `${WIDGET_DROPDOWN_SELECTION_LOCAL_STORAGE_KEY_ROOT}.${args.widgetProps.widgetMetaData.name}.${this.dropdownName}`;
-      if (args.widgetProps.storeDropdownSelections)
+      if (shouldStoreDropdownSelections(args.widgetProps))
       {
          ////////////////////////////////////////////////////////////////////////////////////////////
          // see if an existing value is stored in local storage, and if so set it in dropdown      //
@@ -362,7 +364,7 @@ export class Dropdown extends LabelComponent
                defaultValue = this.options[i];
                args.dropdownData[args.componentIndex] = defaultValue?.id;
 
-               if (args.widgetProps.storeDropdownSelections)
+               if (shouldStoreDropdownSelections(args.widgetProps))
                {
                   localStorage.setItem(localStorageKey, JSON.stringify(defaultValue));
                }
@@ -606,7 +608,7 @@ function Widget(props: React.PropsWithChildren<Props>): JSX.Element
          // if should store in local storage, do so now //
          // or remove if dropdown was cleared out       //
          /////////////////////////////////////////////////
-         if (props.storeDropdownSelections)
+         if (shouldStoreDropdownSelections(props))
          {
             if (changedData?.id)
             {
@@ -781,14 +783,40 @@ function Widget(props: React.PropsWithChildren<Props>): JSX.Element
       setUsingLabelAsTitle(props.widgetData.isLabelPageTitle);
    }
 
+   const sectionHelp = useContext(SectionHelpContext);
    const helpRoles = ["ALL_SCREENS"];
    const slotName = "label";
-   const showHelp = helpHelpActive || hasHelpContent(props.widgetMetaData?.helpContent?.get(slotName), helpRoles);
+   const widgetLabelHelp = props.widgetMetaData?.helpContent?.get(slotName);
+   const hasWidgetLabelHelp = hasHelpContent(widgetLabelHelp, helpRoles);
+   const effectiveSectionHelp = !props.isChild ? sectionHelp : null;
+   const hasSectionHelp = effectiveSectionHelp != null && hasHelpContent(effectiveSectionHelp.helpContents, effectiveSectionHelp.roles);
 
-   if (showHelp)
+   let sectionHelpIconElement: JSX.Element = null;
+   if (hasWidgetLabelHelp || (helpHelpActive && !hasSectionHelp))
    {
-      const formattedHelpContent = <HelpContent helpContents={props.widgetMetaData?.helpContent?.get(slotName)} roles={helpRoles} helpContentKey={`widget:${props.widgetMetaData?.name};slot:${slotName}`} />;
+      const formattedHelpContent = <HelpContent helpContents={widgetLabelHelp} roles={helpRoles} helpContentKey={`widget:${props.widgetMetaData?.name};slot:${slotName}`} />;
       labelElement = <Tooltip title={formattedHelpContent} arrow={true} placement="bottom-start">{labelElement}</Tooltip>;
+   }
+   else if (hasSectionHelp)
+   {
+      const formattedHelpContent = (
+         <HelpContent
+            helpContents={effectiveSectionHelp.helpContents}
+            roles={effectiveSectionHelp.roles}
+            heading={effectiveSectionHelp.heading ?? labelToUse}
+            helpContentKey={effectiveSectionHelp.helpContentKey}
+         />
+      );
+      labelElement = <Tooltip title={formattedHelpContent} arrow={true} placement="bottom-start">{labelElement}</Tooltip>;
+      sectionHelpIconElement = (
+         <HelpTooltipIcon
+            helpContents={effectiveSectionHelp.helpContents}
+            roles={effectiveSectionHelp.roles}
+            heading={effectiveSectionHelp.heading ?? labelToUse}
+            helpContentKey={effectiveSectionHelp.helpContentKey}
+            dataQqqId={effectiveSectionHelp.sectionName ? `section-help-${sanitizeId(effectiveSectionHelp.sectionName)}` : undefined}
+         />
+      );
    }
    else if (props.widgetMetaData?.tooltip)
    {
@@ -846,6 +874,9 @@ function Widget(props: React.PropsWithChildren<Props>): JSX.Element
                      }
                      {
                         hasPermission && labelToUse && !props.omitLabel && (labelElement)
+                     }
+                     {
+                        hasPermission && labelToUse && !props.omitLabel && sectionHelpIconElement
                      }
                      {
                         hasPermission && (
