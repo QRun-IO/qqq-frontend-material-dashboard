@@ -20,11 +20,33 @@
 
 import {QHelpContent} from "@qrunio/qqq-frontend-core/lib/model/metaData/QHelpContent";
 import Box from "@mui/material/Box";
+import Icon from "@mui/material/Icon";
+import Tooltip from "@mui/material/Tooltip";
 import parse from "html-react-parser";
 import ErrorBoundary from "qqq/components/misc/ErrorBoundary";
-import React, {useContext} from "react";
+import React, {createContext, useContext} from "react";
 import Markdown from "react-markdown";
 import QContext from "QContext";
+
+export interface SectionHelpContextValue
+{
+   helpContents: null | QHelpContent | QHelpContent[];
+   roles: string[];
+   heading?: string;
+   helpContentKey?: string;
+   sectionName?: string;
+}
+
+export const SectionHelpContext = createContext<SectionHelpContextValue>(null);
+
+export interface HelpTooltipIconProps
+{
+   helpContents: null | QHelpContent | QHelpContent[];
+   roles: string[];
+   heading?: string;
+   helpContentKey?: string;
+   dataQqqId?: string;
+}
 
 interface Props
 {
@@ -157,6 +179,54 @@ function HelpContent({helpContents, roles, heading, helpContentKey}: Props): JSX
    }
 
    return (null);
+}
+
+
+/*******************************************************************************
+ ** Render a help icon with a tooltip when matching help content exists
+ ** (or when helpHelpActive mode is enabled).
+ *******************************************************************************/
+export function HelpTooltipIcon({helpContents, roles, heading, helpContentKey, dataQqqId}: HelpTooltipIconProps): JSX.Element
+{
+   const {helpHelpActive} = useContext(QContext);
+   const showHelp = helpHelpActive || hasHelpContent(helpContents, roles);
+
+   if (!showHelp)
+   {
+      return null;
+   }
+
+   const formattedHelpContent = (
+      <HelpContent
+         helpContents={helpContents}
+         roles={roles}
+         heading={heading}
+         helpContentKey={helpContentKey}
+      />
+   );
+
+   return (
+      <Tooltip title={formattedHelpContent} arrow={true} placement="bottom-start">
+         <Box
+            component="span"
+            role="img"
+            aria-label={heading ? `Help for ${heading}` : "Section help"}
+            data-qqq-id={dataQqqId}
+            tabIndex={0}
+            onClick={(event: React.MouseEvent) => event.stopPropagation()}
+            sx={{
+               display: "inline-flex",
+               alignItems: "center",
+               ml: 0.75,
+               verticalAlign: "middle",
+               cursor: "help",
+               color: "text.secondary",
+            }}
+         >
+            <Icon fontSize="small" sx={{fontSize: "1.125rem !important"}}>help_outline</Icon>
+         </Box>
+      </Tooltip>
+   );
 }
 
 export default HelpContent;

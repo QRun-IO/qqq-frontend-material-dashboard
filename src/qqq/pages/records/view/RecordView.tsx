@@ -57,7 +57,7 @@ import {QActionsMenuButton, QCancelButton, QDeleteButton, QEditButton, standardW
 import EntityForm from "qqq/components/forms/EntityForm";
 import MDButton from "qqq/components/legacy/MDButton";
 import {GotoRecordButton} from "qqq/components/misc/GotoRecordDialog";
-import HelpContent, {hasHelpContent} from "qqq/components/misc/HelpContent";
+import HelpContent, {hasHelpContent, HelpTooltipIcon, SectionHelpContext} from "qqq/components/misc/HelpContent";
 import QRecordSidebar from "qqq/components/misc/RecordSidebar";
 import ShareModal from "qqq/components/sharing/ShareModal";
 import {FieldValueAsWidget} from "qqq/components/view/FieldValueAsWidget";
@@ -533,6 +533,24 @@ function RecordView({table, record: overrideRecord, launchProcess}: Props): JSX.
          <Box px={"1.5rem"} fontSize={"0.875rem"} color={colors.blueGray.main}>
             {formattedHelpContent}
          </Box>
+      );
+   };
+
+
+   /*******************************************************************************
+    ** get a help icon tooltip for a section header (when help content matches)
+    *******************************************************************************/
+   const getSectionHeaderHelp = (section: QTableSection) =>
+   {
+      const helpRoles = ["VIEW_SCREEN", "READ_SCREENS", "ALL_SCREENS"];
+      return (
+         <HelpTooltipIcon
+            helpContents={section.helpContents}
+            roles={helpRoles}
+            heading={section.label}
+            helpContentKey={`table:${tableName};section:${section.name}`}
+            dataQqqId={`section-help-${sanitizeId(section.name)}`}
+         />
       );
    };
 
@@ -1230,6 +1248,7 @@ function RecordView({table, record: overrideRecord, launchProcess}: Props): JSX.
                                                 <Box display="flex" justifyContent="space-between" width="100%" alignItems="flex-start" flexWrap={{xs: "wrap", md: "nowrap"}}>
                                                    <Typography variant="h5" mb="0.5rem" data-qqq-id={`record-view-title-${tableNameForId}`}>
                                                       {tableMetaData && record ? `Viewing ${tableMetaData?.label}: ${record?.recordLabel || ""}` : ""}
+                                                      {t1Section && getSectionHeaderHelp(t1Section)}
                                                    </Typography>
                                                    {!showRecordViewActionsInlineWithPageTitle && renderRecordViewActions({ml: "auto"})}
                                                 </Box>
@@ -1266,14 +1285,22 @@ function RecordView({table, record: overrideRecord, launchProcess}: Props): JSX.
                                              return (
                                                 <Grid id={section.name} key={section.name} item lg={widgetMetaData.gridColumns ? widgetMetaData.gridColumns : 12} xs={12} sx={{display: "flex", alignItems: "stretch", flexGrow: 1, scrollMarginTop: "100px"}}>
                                                    <Box width="100%" flexGrow={1} alignItems="stretch">
-                                                      <DashboardWidgets
-                                                         key={section.name}
-                                                         tableName={tableMetaData.name}
-                                                         widgetMetaDataList={[widgetMetaData]}
-                                                         record={record}
-                                                         entityPrimaryKey={record.values.get(tableMetaData.primaryKeyField)}
-                                                         omitWrappingGridContainer={true}
-                                                         screen="recordView" />
+                                                      <SectionHelpContext.Provider value={{
+                                                         helpContents: section.helpContents,
+                                                         roles: ["VIEW_SCREEN", "READ_SCREENS", "ALL_SCREENS"],
+                                                         heading: section.label,
+                                                         helpContentKey: `table:${tableName};section:${section.name}`,
+                                                         sectionName: section.name,
+                                                      }}>
+                                                         <DashboardWidgets
+                                                            key={section.name}
+                                                            tableName={tableMetaData.name}
+                                                            widgetMetaDataList={[widgetMetaData]}
+                                                            record={record}
+                                                            entityPrimaryKey={record.values.get(tableMetaData.primaryKeyField)}
+                                                            omitWrappingGridContainer={true}
+                                                            screen="recordView" />
+                                                      </SectionHelpContext.Provider>
                                                    </Box>
                                                 </Grid>
                                              )
@@ -1293,6 +1320,7 @@ function RecordView({table, record: overrideRecord, launchProcess}: Props): JSX.
                                                          <Box display="flex" justifyContent="space-between" alignItems="center" pb={open ? 0 : 1.5} {...moreHeaderProps}>
                                                             <Typography variant="h6" p={3} pb={1}>
                                                                {section.label}
+                                                               {getSectionHeaderHelp(section)}
                                                             </Typography>
                                                             {
                                                                section.collapsible?.isCollapsible &&
