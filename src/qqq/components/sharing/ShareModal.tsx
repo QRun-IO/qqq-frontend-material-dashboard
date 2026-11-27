@@ -36,6 +36,7 @@ import FormData from "form-data";
 import colors from "qqq/assets/theme/base/colors";
 import {QCancelButton} from "qqq/components/buttons/DefaultButtons";
 import DynamicSelect, {getAutocompleteOutlinedStyle} from "qqq/components/forms/DynamicSelect";
+import {parseAudienceOptionId} from "qqq/components/sharing/ShareAudienceUtils";
 import Client from "qqq/utils/qqq/Client";
 import React, {useEffect, useReducer, useState} from "react";
 
@@ -143,11 +144,15 @@ export default function ShareModal({open, onClose, tableMetaData, record}: Share
     *******************************************************************************/
    function handleAudienceChange(value: any | any[], reason: string)
    {
-      if(value)
+      //////////////////////////////////////////////////////////////////////////////////////
+      // only the first colon separates type from id - the id itself may contain colons,  //
+      // and a malformed picker value selects nothing (rather than a truncated id).       //
+      //////////////////////////////////////////////////////////////////////////////////////
+      const parsed = value ? parseAudienceOptionId(value.id) : null;
+      if(parsed)
       {
-         const [audienceType, audienceId] = value.id.split(":");
-         setSelectedAudienceType(audienceType);
-         setSelectedAudienceId(audienceId);
+         setSelectedAudienceType(parsed.audienceType);
+         setSelectedAudienceId(parsed.audienceId);
       }
       else
       {

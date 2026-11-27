@@ -52,6 +52,9 @@ import ScriptViewer from "qqq/components/widgets/misc/ScriptViewer";
 import StepperCard from "qqq/components/widgets/misc/StepperCard";
 import USMapWidget from "qqq/components/widgets/misc/USMapWidget";
 import ParentWidget from "qqq/components/widgets/ParentWidget";
+import {parseStoredTabIndex} from "qqq/components/widgets/WidgetTabSelection";
+import {getWidgetLoadState, isWidgetDataEmpty, WIDGET_TYPES_WITH_LOAD_STATES} from "qqq/components/widgets/WidgetLoadState";
+import WidgetErrorBoundary from "qqq/components/widgets/WidgetErrorBoundary";
 import MultiStatisticsCard from "qqq/components/widgets/statistics/MultiStatisticsCard";
 import StatisticsCard from "qqq/components/widgets/statistics/StatisticsCard";
 import Widget, {HeaderIcon, LabelComponent, WIDGET_DROPDOWN_SELECTION_LOCAL_STORAGE_KEY_ROOT, WidgetData} from "qqq/components/widgets/Widget";
@@ -506,8 +509,32 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
    }, []);
 
 
+   /***************************************************************************
+    * helper component for a widget that loaded (successfully) but had nothing
+    * to show - as opposed to one that is still loading, or failed to load.
+    ***************************************************************************/
+   const EmptyWidget = ({widgetMetaData}: { widgetMetaData: QWidgetMetaData }): JSX.Element =>
+   {
+      return (<Widget widgetMetaData={widgetMetaData} omitPadding={omitPaddingOnWidget}>
+         <Box p={2} data-qqq-id="widget-empty-state">
+            <MDTypography component="div" variant="button" color="text" fontWeight="light">No data to display.</MDTypography>
+         </Box>
+      </Widget>);
+   };
+
    const renderWidget = (widgetMetaData: QWidgetMetaData, i: number): JSX.Element =>
    {
+      ///////////////////////////////////////////////////////////////////////////////////////
+      // for the widget types that would otherwise show a skeleton forever for an empty     //
+      // response (or show nothing, or crash, for an error), distinguish loading vs. empty  //
+      // vs. error.                                                                         //
+      ///////////////////////////////////////////////////////////////////////////////////////
+      const hasLoadStates = WIDGET_TYPES_WITH_LOAD_STATES.includes(widgetMetaData.type);
+      const loadState     = hasLoadStates ? getWidgetLoadState(widgetData[i], errorsLoading[i], initialWidgetDataList && initialWidgetDataList.length > 0) : "loading";
+      const showError     = hasLoadStates && loadState === "error";
+      const showEmpty     = hasLoadStates && loadState === "loaded" && isWidgetDataEmpty(widgetMetaData.type, widgetData[i]);
+      const showNormal    = !showError && !showEmpty;
+
       const labelAdditionalComponentsRight: LabelComponent[] = [];
       if (widgetMetaData && widgetMetaData.icons)
       {
@@ -530,6 +557,13 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
 
       return (
          <Box className="dashboardWidgetContainer" key={`${widgetMetaData.name}-${i}`} sx={{alignItems: "stretch", flexGrow: 1, display: "flex", marginTop: "0px", paddingTop: "0px", width: "100%", height: "100%", flexDirection: widgetMetaData.type == "multiTable" ? "column" : "row"}}>
+            <WidgetErrorBoundary label={widgetMetaData.label} resetKey={widgetData[i]} render={() => (<>
+            {
+               showError && <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
+            }
+            {
+               showEmpty && <EmptyWidget widgetMetaData={widgetMetaData} />
+            }
             {
                haveLoadedParams && widgetMetaData.type === "parentWidget" && (
                   <ParentWidget
@@ -636,7 +670,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                )
             }
             {
-               widgetMetaData.type === "stepper" && (
+               showNormal && widgetMetaData.type === "stepper" && (
                   <Widget
                      widgetMetaData={widgetMetaData}
                      widgetData={widgetData[i]}
@@ -654,7 +688,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                )
             }
             {
-               widgetMetaData.type === "html" && (
+               showNormal && widgetMetaData.type === "html" && (
                   <Widget
                      widgetMetaData={widgetMetaData}
                      reloadWidgetCallback={(data) => reloadWidget(i, data)}
@@ -676,7 +710,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                )
             }
             {
-               widgetMetaData.type === "smallLineChart" && (
+               showNormal && widgetMetaData.type === "smallLineChart" && (
                   <SmallLineChart
                      color="dark"
                      title={widgetMetaData.label}
@@ -706,7 +740,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                )
             }
             {
-               widgetMetaData.type === "multiStatistics" && (
+               showNormal && widgetMetaData.type === "multiStatistics" && (
                   <MultiStatisticsCard
                      color="info"
                      title={widgetMetaData.label}
@@ -720,7 +754,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                )
             }
             {
-               widgetMetaData.type === "barChart" && (
+               showNormal && widgetMetaData.type === "barChart" && (
                   <BarChart
                      color={accentColor}
                      title={widgetData[i]?.title}
@@ -812,7 +846,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                )
             }
             {
-               widgetMetaData.type === "composite" && (
+               showNormal && widgetMetaData.type === "composite" && (
                   <Widget
                      widgetMetaData={widgetMetaData}
                      widgetData={widgetData[i]}
@@ -910,6 +944,7 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                   </Widget>
                )
             }
+            </>)} />
          </Box>
       );
    };

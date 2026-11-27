@@ -36,6 +36,7 @@ import {preferredInfoOrPrimaryColorVarExpression} from "qqq/assets/theme/functio
 import colors from "qqq/assets/theme/base/colors";
 import HelpContent, {hasHelpContent} from "qqq/components/misc/HelpContent";
 import WidgetDropdownMenu, {DropdownOption} from "qqq/components/widgets/components/WidgetDropdownMenu";
+import {shouldStoreDropdownSelections} from "qqq/components/widgets/WidgetDropdownStorage";
 import {WidgetUtils} from "qqq/components/widgets/WidgetUtils";
 import HtmlUtils from "qqq/utils/HtmlUtils";
 import {resolveAssetUrl} from "qqq/utils/PathUtils";
@@ -312,7 +313,7 @@ export class Dropdown extends LabelComponent
       const label = `Select ${this.label}`;
       let defaultValue = null;
       const localStorageKey = `${WIDGET_DROPDOWN_SELECTION_LOCAL_STORAGE_KEY_ROOT}.${args.widgetProps.widgetMetaData.name}.${this.dropdownName}`;
-      if (args.widgetProps.storeDropdownSelections)
+      if (shouldStoreDropdownSelections(args.widgetProps))
       {
          ////////////////////////////////////////////////////////////////////////////////////////////
          // see if an existing value is stored in local storage, and if so set it in dropdown      //
@@ -362,7 +363,7 @@ export class Dropdown extends LabelComponent
                defaultValue = this.options[i];
                args.dropdownData[args.componentIndex] = defaultValue?.id;
 
-               if (args.widgetProps.storeDropdownSelections)
+               if (shouldStoreDropdownSelections(args.widgetProps))
                {
                   localStorage.setItem(localStorageKey, JSON.stringify(defaultValue));
                }
@@ -606,7 +607,7 @@ function Widget(props: React.PropsWithChildren<Props>): JSX.Element
          // if should store in local storage, do so now //
          // or remove if dropdown was cleared out       //
          /////////////////////////////////////////////////
-         if (props.storeDropdownSelections)
+         if (shouldStoreDropdownSelections(props))
          {
             if (changedData?.id)
             {

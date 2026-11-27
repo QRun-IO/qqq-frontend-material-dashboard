@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Sharing a record with a recipient whose id contains a colon (e.g. `user:sample:bob`) keeps the whole id; only the first colon separates the audience type from the id (QRun-IO/qqq#444).
+- Report preview no longer crashes when the grid's synthetic selection column (or any column without field metadata) is reconciled into the query columns (QRun-IO/qqq#445).
+- A widget that cannot render its payload now shows an error in its own card instead of blanking the page; empty `html`, `composite`, `multiStatistics` and `stepper` widgets show an empty state instead of a loading skeleton forever; `multiStatistics`, `smallLineChart` and `barChart` widgets show the load error (QRun-IO/qqq#553).
+- A widget's dropdown/date-picker selections are stored and restored when its metadata sets `storeDropdownSelections`, not only inside a parent widget (QRun-IO/qqq#554).
+- `InputFieldBlock`'s label targets the generated id of its input, so the label names and focuses it (QRun-IO/qqq#556).
+- A parent widget's selected tab is restored after a page refresh, once the tab layout has loaded; a saved tab that no longer exists is ignored (QRun-IO/qqq#559).
+- The US map widget plots the markers it is given (`mapMarkerList`) instead of three fixed demo locations; with none, it shows none (QRun-IO/qqq#560).
+
 
 ## [0.35.0] - 2025-12-29
 
