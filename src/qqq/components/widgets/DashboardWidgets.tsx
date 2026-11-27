@@ -52,6 +52,9 @@ import ScriptViewer from "qqq/components/widgets/misc/ScriptViewer";
 import StepperCard from "qqq/components/widgets/misc/StepperCard";
 import USMapWidget from "qqq/components/widgets/misc/USMapWidget";
 import ParentWidget from "qqq/components/widgets/ParentWidget";
+import {parseStoredTabIndex} from "qqq/components/widgets/WidgetTabSelection";
+import {getWidgetLoadState, isWidgetDataEmpty, WIDGET_TYPES_WITH_LOAD_STATES} from "qqq/components/widgets/WidgetLoadState";
+import WidgetErrorBoundary from "qqq/components/widgets/WidgetErrorBoundary";
 import MultiStatisticsCard from "qqq/components/widgets/statistics/MultiStatisticsCard";
 import StatisticsCard from "qqq/components/widgets/statistics/StatisticsCard";
 import Widget, {HeaderIcon, LabelComponent, WIDGET_DROPDOWN_SELECTION_LOCAL_STORAGE_KEY_ROOT, WidgetData} from "qqq/components/widgets/Widget";
@@ -506,8 +509,32 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
    }, []);
 
 
+   /***************************************************************************
+    * helper component for a widget that loaded (successfully) but had nothing
+    * to show - as opposed to one that is still loading, or failed to load.
+    ***************************************************************************/
+   const EmptyWidget = ({widgetMetaData}: { widgetMetaData: QWidgetMetaData }): JSX.Element =>
+   {
+      return (<Widget widgetMetaData={widgetMetaData} omitPadding={omitPaddingOnWidget}>
+         <Box p={2} data-qqq-id="widget-empty-state">
+            <MDTypography component="div" variant="button" color="text" fontWeight="light">No data to display.</MDTypography>
+         </Box>
+      </Widget>);
+   };
+
    const renderWidget = (widgetMetaData: QWidgetMetaData, i: number): JSX.Element =>
    {
+      ///////////////////////////////////////////////////////////////////////////////////////
+      // for the widget types that would otherwise show a skeleton forever for an empty     //
+      // response (or show nothing, or crash, for an error), distinguish loading vs. empty  //
+      // vs. error.                                                                         //
+      ///////////////////////////////////////////////////////////////////////////////////////
+      const hasLoadStates = WIDGET_TYPES_WITH_LOAD_STATES.includes(widgetMetaData.type);
+      const loadState     = hasLoadStates ? getWidgetLoadState(widgetData[i], errorsLoading[i], initialWidgetDataList && initialWidgetDataList.length > 0) : "loading";
+      const showError     = hasLoadStates && loadState === "error";
+      const showEmpty     = hasLoadStates && loadState === "loaded" && isWidgetDataEmpty(widgetMetaData.type, widgetData[i]);
+      const showNormal    = !showError && !showEmpty;
+
       const labelAdditionalComponentsRight: LabelComponent[] = [];
       if (widgetMetaData && widgetMetaData.icons)
       {
@@ -530,336 +557,343 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
 
       return (
          <Box className="dashboardWidgetContainer" key={`${widgetMetaData.name}-${i}`} sx={{alignItems: "stretch", flexGrow: 1, display: "flex", marginTop: "0px", paddingTop: "0px", width: "100%", height: "100%", flexDirection: widgetMetaData.type == "multiTable" ? "column" : "row"}}>
-            {
-               haveLoadedParams && widgetMetaData.type === "parentWidget" && (
-                  <ParentWidget
-                     urlParams={currentUrlParams}
-                     entityPrimaryKey={entityPrimaryKey}
-                     tableName={tableName}
-                     widgetIndex={i}
-                     widgetMetaData={widgetMetaData}
-                     data={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     storeDropdownSelections={widgetMetaData.storeDropdownSelections}
-                     screen={screen}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "alert" && widgetData[i]?.html && !widgetData[i]?.hideWidget && (
-                  <Widget
-                     omitPadding={true}
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                  >
-                     <Alert severity={widgetData[i]?.alertType?.toLowerCase()}>
-                        {parse(widgetData[i]?.html)}
-                        {widgetData[i]?.bulletList && (
-                           <div style={{fontSize: "14px"}}>
-                              {widgetData[i].bulletList.map((bullet: string, index: number) =>
-                                 <li key={`widget-${i}-${index}`}>{parse(bullet)}</li>
-                              )}
-                           </div>
-                        )}
-                     </Alert>
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "usaMap" && (
-                  <USMapWidget
-                     widgetIndex={i}
-                     label={widgetMetaData.label}
-                     data={widgetData[i]}
-                     reloadWidgetCallback={reloadWidget}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "table" && (
-                  <TableWidget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "multiTable" && (
-                  widgetData[i]?.tableDataList?.map((tableData: WidgetData, index: number) =>
-                     <Box pb={3} key={`${widgetMetaData.type}-${index}`}>
-                        <TableWidget
-                           widgetMetaData={widgetMetaData}
-                           widgetData={tableData}
-                           reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                           isChild={areChildren}
-                        />
-                     </Box>
+            <WidgetErrorBoundary label={widgetMetaData.label} resetKey={widgetData[i]} render={() => (<>
+               {
+                  showError && <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
+               }
+               {
+                  showEmpty && <EmptyWidget widgetMetaData={widgetMetaData} />
+               }
+               {
+                  haveLoadedParams && widgetMetaData.type === "parentWidget" && (
+                     <ParentWidget
+                        urlParams={currentUrlParams}
+                        entityPrimaryKey={entityPrimaryKey}
+                        tableName={tableName}
+                        widgetIndex={i}
+                        widgetMetaData={widgetMetaData}
+                        data={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        storeDropdownSelections={widgetMetaData.storeDropdownSelections}
+                        screen={screen}
+                     />
                   )
-               )
-            }
-            {
-               widgetMetaData.type === "stackedBarChart" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <StackedBarChart data={widgetData[i]?.chartData} chartSubheaderData={widgetData[i]?.chartSubheaderData} />
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "process" && widgetData[i]?.processMetaData && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     showReloadControl={false}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <div className="widgetProcessMidDiv" style={{height: "100%"}}>
-                        <ProcessRun process={widgetData[i]?.processMetaData} defaultProcessValues={widgetData[i]?.defaultValues} isWidget={true} forceReInit={widgetCounter} />
-                     </div>
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "stepper" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <Box sx={{alignItems: "stretch", flexGrow: 1, display: "flex", marginTop: "0px", paddingTop: "0px"}}>
-                        <Box padding="1rem" sx={{width: "100%"}}>
-                           <StepperCard data={widgetData[i]} />
+               }
+               {
+                  widgetMetaData.type === "alert" && widgetData[i]?.html && !widgetData[i]?.hideWidget && (
+                     <Widget
+                        omitPadding={true}
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                     >
+                        <Alert severity={widgetData[i]?.alertType?.toLowerCase()}>
+                           {parse(widgetData[i]?.html)}
+                           {widgetData[i]?.bulletList && (
+                              <div style={{fontSize: "14px"}}>
+                                 {widgetData[i].bulletList.map((bullet: string, index: number) =>
+                                    <li key={`widget-${i}-${index}`}>{parse(bullet)}</li>
+                                 )}
+                              </div>
+                           )}
+                        </Alert>
+                     </Widget>
+                  )
+               }
+               {
+                  widgetMetaData.type === "usaMap" && (
+                     <USMapWidget
+                        widgetIndex={i}
+                        label={widgetMetaData.label}
+                        data={widgetData[i]}
+                        reloadWidgetCallback={reloadWidget}
+                     />
+                  )
+               }
+               {
+                  widgetMetaData.type === "table" && (
+                     <TableWidget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                     />
+                  )
+               }
+               {
+                  widgetMetaData.type === "multiTable" && (
+                     widgetData[i]?.tableDataList?.map((tableData: WidgetData, index: number) =>
+                        <Box pb={3} key={`${widgetMetaData.type}-${index}`}>
+                           <TableWidget
+                              widgetMetaData={widgetMetaData}
+                              widgetData={tableData}
+                              reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                              isChild={areChildren}
+                           />
                         </Box>
-                     </Box>
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "html" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     widgetData={widgetData[i]}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <Box>
-                        <MDTypography component="div" variant="button" color="text" fontWeight="light">
-                           {
-                              widgetData && widgetData[i] && widgetData[i].html ? (
-                                 parse(widgetData[i].html)
-                              ) : <Skeleton />
-                           }
-                        </MDTypography>
-                     </Box>
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "smallLineChart" && (
-                  <SmallLineChart
-                     color="dark"
-                     title={widgetMetaData.label}
-                     description={widgetData[i]?.description}
-                     date=""
-                     chart={widgetData[i]?.chartData}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "statistics" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     isChild={areChildren}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <StatisticsCard
+                     )
+                  )
+               }
+               {
+                  widgetMetaData.type === "stackedBarChart" && (
+                     <Widget
                         widgetMetaData={widgetMetaData}
-                        data={widgetData[i]}
-                        increaseIsGood={true}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <StackedBarChart data={widgetData[i]?.chartData} chartSubheaderData={widgetData[i]?.chartSubheaderData} />
+                     </Widget>
+                  )
+               }
+               {
+                  widgetMetaData.type === "process" && widgetData[i]?.processMetaData && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        showReloadControl={false}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <div className="widgetProcessMidDiv" style={{height: "100%"}}>
+                           <ProcessRun process={widgetData[i]?.processMetaData} defaultProcessValues={widgetData[i]?.defaultValues} isWidget={true} forceReInit={widgetCounter} />
+                        </div>
+                     </Widget>
+                  )
+               }
+               {
+                  showNormal && widgetMetaData.type === "stepper" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <Box sx={{alignItems: "stretch", flexGrow: 1, display: "flex", marginTop: "0px", paddingTop: "0px"}}>
+                           <Box padding="1rem" sx={{width: "100%"}}>
+                              <StepperCard data={widgetData[i]} />
+                           </Box>
+                        </Box>
+                     </Widget>
+                  )
+               }
+               {
+                  showNormal && widgetMetaData.type === "html" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        widgetData={widgetData[i]}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <Box>
+                           <MDTypography component="div" variant="button" color="text" fontWeight="light">
+                              {
+                                 widgetData && widgetData[i] && widgetData[i].html ? (
+                                    parse(widgetData[i].html)
+                                 ) : <Skeleton />
+                              }
+                           </MDTypography>
+                        </Box>
+                     </Widget>
+                  )
+               }
+               {
+                  showNormal && widgetMetaData.type === "smallLineChart" && (
+                     <SmallLineChart
+                        color="dark"
+                        title={widgetMetaData.label}
+                        description={widgetData[i]?.description}
+                        date=""
+                        chart={widgetData[i]?.chartData}
                      />
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "multiStatistics" && (
-                  <MultiStatisticsCard
-                     color="info"
-                     title={widgetMetaData.label}
-                     data={widgetData[i]}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "quickSightChart" && (
-                  <QuickSightChart url={widgetData[i]?.url} label={widgetMetaData.label} />
-               )
-            }
-            {
-               widgetMetaData.type === "barChart" && (
-                  <BarChart
-                     color={accentColor}
-                     title={widgetData[i]?.title}
-                     date={`As of ${new Date().toDateString()}`}
-                     description={widgetData[i]?.description}
-                     data={widgetData[i]?.chartData}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "pieChart" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <div>
-                        <PieChart
-                           chartData={widgetData[i]?.chartData}
-                           chartSubheaderData={widgetData[i]?.chartSubheaderData}
-                           description={widgetData[i]?.description}
+                  )
+               }
+               {
+                  widgetMetaData.type === "statistics" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        isChild={areChildren}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <StatisticsCard
+                           widgetMetaData={widgetMetaData}
+                           data={widgetData[i]}
+                           increaseIsGood={true}
                         />
-                     </div>
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "divider" && (
-                  <DividerWidget />
-               )
-            }
-            {
-               widgetMetaData.type === "horizontalBarChart" && (
-                  <HorizontalBarChart
-                     height={widgetData[i]?.height}
-                     title={widgetMetaData.label}
-                     data={widgetData[i]?.chartData}
-                     isCurrency={widgetData[i]?.isCurrency}
-                  />
-               )
-            }
-            {
-               widgetMetaData.type === "lineChart" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <DefaultLineChart sx={{alignItems: "center"}}
-                        data={widgetData[i]?.chartData}
-                        isYAxisCurrency={widgetData[i]?.isYAxisCurrency}
-                     />
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "childRecordList" && (
-                  (widgetData && widgetData[i]) ?
-                     <RecordGridWidget
-                        disableRowClick={widgetData[i]?.disableRowClick}
-                        allowRecordEdit={widgetData[i]?.allowRecordEdit}
-                        allowRecordDelete={widgetData[i]?.allowRecordDelete}
-                        deleteRecordCallback={(rowIndex) => deleteChildRecord(widgetMetaData.name, i, rowIndex)}
-                        editRecordCallback={(rowIndex) => openEditChildRecord(widgetMetaData.name, widgetData[i], rowIndex)}
-                        addNewRecordCallback={widgetData[i]?.isInProcess ? () => openAddChildRecord(widgetMetaData.name, widgetData[i]) : null}
-                        widgetMetaData={widgetMetaData}
+                     </Widget>
+                  )
+               }
+               {
+                  showNormal && widgetMetaData.type === "multiStatistics" && (
+                     <MultiStatisticsCard
+                        color="info"
+                        title={widgetMetaData.label}
                         data={widgetData[i]}
-                        parentRecord={record}
-                     /> : <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
-               )
+                     />
+                  )
+               }
+               {
+                  widgetMetaData.type === "quickSightChart" && (
+                     <QuickSightChart url={widgetData[i]?.url} label={widgetMetaData.label} />
+                  )
+               }
+               {
+                  showNormal && widgetMetaData.type === "barChart" && (
+                     <BarChart
+                        color={accentColor}
+                        title={widgetData[i]?.title}
+                        date={`As of ${new Date().toDateString()}`}
+                        description={widgetData[i]?.description}
+                        data={widgetData[i]?.chartData}
+                     />
+                  )
+               }
+               {
+                  widgetMetaData.type === "pieChart" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <div>
+                           <PieChart
+                              chartData={widgetData[i]?.chartData}
+                              chartSubheaderData={widgetData[i]?.chartSubheaderData}
+                              description={widgetData[i]?.description}
+                           />
+                        </div>
+                     </Widget>
+                  )
+               }
+               {
+                  widgetMetaData.type === "divider" && (
+                     <DividerWidget />
+                  )
+               }
+               {
+                  widgetMetaData.type === "horizontalBarChart" && (
+                     <HorizontalBarChart
+                        height={widgetData[i]?.height}
+                        title={widgetMetaData.label}
+                        data={widgetData[i]?.chartData}
+                        isCurrency={widgetData[i]?.isCurrency}
+                     />
+                  )
+               }
+               {
+                  widgetMetaData.type === "lineChart" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <DefaultLineChart sx={{alignItems: "center"}}
+                           data={widgetData[i]?.chartData}
+                           isYAxisCurrency={widgetData[i]?.isYAxisCurrency}
+                        />
+                     </Widget>
+                  )
+               }
+               {
+                  widgetMetaData.type === "childRecordList" && (
+                     (widgetData && widgetData[i]) ?
+                        <RecordGridWidget
+                           disableRowClick={widgetData[i]?.disableRowClick}
+                           allowRecordEdit={widgetData[i]?.allowRecordEdit}
+                           allowRecordDelete={widgetData[i]?.allowRecordDelete}
+                           deleteRecordCallback={(rowIndex) => deleteChildRecord(widgetMetaData.name, i, rowIndex)}
+                           editRecordCallback={(rowIndex) => openEditChildRecord(widgetMetaData.name, widgetData[i], rowIndex)}
+                           addNewRecordCallback={widgetData[i]?.isInProcess ? () => openAddChildRecord(widgetMetaData.name, widgetData[i]) : null}
+                           widgetMetaData={widgetMetaData}
+                           data={widgetData[i]}
+                           parentRecord={record}
+                        /> : <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
+                  )
 
-            }
-            {
-               widgetMetaData.type === "fieldValueList" && (
-                  widgetData && widgetData[i] &&
+               }
+               {
+                  widgetMetaData.type === "fieldValueList" && (
+                     widgetData && widgetData[i] &&
                   <FieldValueListWidget
                      widgetMetaData={widgetMetaData}
                      data={widgetData[i]}
                      reloadWidgetCallback={(data) => reloadWidget(i, data)}
                   />
-               )
-            }
-            {
-               widgetMetaData.type === "composite" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <CompositeWidget widgetMetaData={widgetMetaData} data={widgetData[i]} actionCallback={actionCallback} values={values} />
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "block" && (
-                  <Widget
-                     widgetMetaData={widgetMetaData}
-                     widgetData={widgetData[i]}
-                     reloadWidgetCallback={(data) => reloadWidget(i, data)}
-                     isChild={areChildren}
-                     labelAdditionalComponentsRight={labelAdditionalComponentsRight}
-                     labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
-                     omitPadding={omitPaddingOnWidget}
-                  >
-                     <WidgetBlock widgetMetaData={widgetMetaData} block={widgetData[i]} />
-                  </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "dataBagViewer" && (
-                  widgetData && widgetData[i] && widgetData[i].queryParams &&
+                  )
+               }
+               {
+                  showNormal && widgetMetaData.type === "composite" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <CompositeWidget widgetMetaData={widgetMetaData} data={widgetData[i]} actionCallback={actionCallback} values={values} />
+                     </Widget>
+                  )
+               }
+               {
+                  widgetMetaData.type === "block" && (
+                     <Widget
+                        widgetMetaData={widgetMetaData}
+                        widgetData={widgetData[i]}
+                        reloadWidgetCallback={(data) => reloadWidget(i, data)}
+                        isChild={areChildren}
+                        labelAdditionalComponentsRight={labelAdditionalComponentsRight}
+                        labelAdditionalComponentsLeft={labelAdditionalComponentsLeft}
+                        omitPadding={omitPaddingOnWidget}
+                     >
+                        <WidgetBlock widgetMetaData={widgetMetaData} block={widgetData[i]} />
+                     </Widget>
+                  )
+               }
+               {
+                  widgetMetaData.type === "dataBagViewer" && (
+                     widgetData && widgetData[i] && widgetData[i].queryParams &&
                   <Widget widgetMetaData={widgetMetaData} omitPadding={omitPaddingOnWidget}>
                      <DataBagViewer dataBagId={widgetData[i].queryParams.id} />
                   </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "scriptViewer" && (
-                  widgetData && widgetData[i] && widgetData[i].queryParams &&
+                  )
+               }
+               {
+                  widgetMetaData.type === "scriptViewer" && (
+                     widgetData && widgetData[i] && widgetData[i].queryParams &&
                   <Widget widgetMetaData={widgetMetaData} omitPadding={omitPaddingOnWidget}>
                      <ScriptViewer scriptId={widgetData[i].queryParams.id} />
                   </Widget>
-               )
-            }
-            {
-               widgetMetaData.type === "filterAndColumnsSetup" && (
-                  widgetData && widgetData[i] &&
+                  )
+               }
+               {
+                  widgetMetaData.type === "filterAndColumnsSetup" && (
+                     widgetData && widgetData[i] &&
                   <FilterAndColumnsSetupWidget isEditable={false} widgetMetaData={widgetMetaData} widgetData={widgetData[i]} recordValues={convertQRecordValuesFromMapToObject(record)} onSaveCallback={(values: { [name: string]: any }) =>
                   {
                      if (actionCallback)
@@ -867,49 +901,50 @@ function DashboardWidgets({widgetMetaDataList, tableName, entityPrimaryKey, reco
                         actionCallback(values);
                      }
                   }} />
-               )
-            }
-            {
-               widgetMetaData.type === "pivotTableSetup" && (
-                  widgetData && widgetData[i] && widgetData[i].queryParams &&
+                  )
+               }
+               {
+                  widgetMetaData.type === "pivotTableSetup" && (
+                     widgetData && widgetData[i] && widgetData[i].queryParams &&
                   <PivotTableSetupWidget isEditable={false} widgetMetaData={widgetMetaData} recordValues={convertQRecordValuesFromMapToObject(record)} onSaveCallback={() =>
                   {
                   }} />
-               )
-            }
-            {
-               widgetMetaData.type === "rowBuilder" && (
-                  (widgetData && widgetData[i]) ?
-                     <RowBuilderWidget widgetMetaData={widgetMetaData} widgetData={widgetData[i]} screen={screen} onSaveCallback={rowBuilderOnSaveCallback} /> :
-                     <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
-               )
-            }
-            {
-               widgetMetaData.type === "cronUI" && (
-                  (widgetData && widgetData[i]) ?
-                     <CronUIWidget screen={screen} widgetMetaData={widgetMetaData} widgetData={widgetData[i]} recordValues={convertQRecordValuesFromMapToObject(record)} recordDisplayValueMap={record.displayValues} onSaveCallback={(values: { [name: string]: any }) =>
-                     {
-                        if (actionCallback)
+                  )
+               }
+               {
+                  widgetMetaData.type === "rowBuilder" && (
+                     (widgetData && widgetData[i]) ?
+                        <RowBuilderWidget widgetMetaData={widgetMetaData} widgetData={widgetData[i]} screen={screen} parentFormValues={values} onSaveCallback={rowBuilderOnSaveCallback} /> :
+                        <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
+                  )
+               }
+               {
+                  widgetMetaData.type === "cronUI" && (
+                     (widgetData && widgetData[i]) ?
+                        <CronUIWidget screen={screen} widgetMetaData={widgetMetaData} widgetData={widgetData[i]} recordValues={convertQRecordValuesFromMapToObject(record)} recordDisplayValueMap={record.displayValues} onSaveCallback={(values: { [name: string]: any }) =>
                         {
-                           actionCallback(values);
-                        }
-                     }} /> : <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
-               )
-            }
-            {
-               widgetMetaData.type === "dynamicForm" && (
-                  widgetData && widgetData[i] &&
+                           if (actionCallback)
+                           {
+                              actionCallback(values);
+                           }
+                        }} /> : <NotLoaded widgetMetaData={widgetMetaData} widgetIndex={i} />
+                  )
+               }
+               {
+                  widgetMetaData.type === "dynamicForm" && (
+                     widgetData && widgetData[i] &&
                   <DynamicFormWidget isEditable={false} widgetMetaData={widgetMetaData} widgetData={widgetData[i]} record={record} recordValues={convertQRecordValuesFromMapToObject(record)} />
-               )
-            }
-            {
-               widgetMetaData.type === "customComponent" && (
-                  widgetData && widgetData[i] &&
+                  )
+               }
+               {
+                  widgetMetaData.type === "customComponent" && (
+                     widgetData && widgetData[i] &&
                   <Widget widgetMetaData={widgetMetaData} omitPadding={omitPaddingOnWidget}>
                      <CustomComponentWidget widgetMetaData={widgetMetaData} widgetData={widgetData[i]} record={record} />
                   </Widget>
-               )
-            }
+                  )
+               }
+            </>)} />
          </Box>
       );
    };

@@ -42,7 +42,7 @@ import {QCancelButton, QSaveButton} from "qqq/components/buttons/DefaultButtons"
 import QDynamicForm from "qqq/components/forms/DynamicForm";
 import DynamicFormUtils, {DynamicFormFieldDefinition} from "qqq/components/forms/DynamicFormUtils";
 import MDTypography from "qqq/components/legacy/MDTypography";
-import HelpContent from "qqq/components/misc/HelpContent";
+import HelpContent, {HelpTooltipIcon, SectionHelpContext} from "qqq/components/misc/HelpContent";
 import QRecordSidebar from "qqq/components/misc/RecordSidebar";
 import CronUIWidget from "qqq/components/widgets/misc/CronUIWidget";
 import DynamicFormWidget from "qqq/components/widgets/misc/DynamicFormWidget";
@@ -149,6 +149,7 @@ function EntityForm(props: Props): JSX.Element
    const location = useLocation();
 
    const cardElevation = props.isModal ? 3 : 0;
+   const sectionHelpRoles = [props.id && !props.isCopy ? "EDIT_SCREEN" : "INSERT_SCREEN", "WRITE_SCREENS", "ALL_SCREENS"];
 
    ////////////////////////////////////////////////////////////////////
    // first take defaultValues and disabledFields from props         //
@@ -466,6 +467,7 @@ function EntityForm(props: Props): JSX.Element
       return <Card id={section.name} sx={{overflow: "visible", scrollMarginTop: "100px"}} elevation={cardElevation} data-qqq-id={`form-section-${sanitizeId(section.name)}`}>
          <MDTypography variant="h6" p={3} pb={1} data-qqq-id={`form-section-header-${sanitizeId(section.name)}`}>
             {section.label}
+            {getSectionHeaderHelp(section)}
          </MDTypography>
          {getSectionHelp(section)}
          <Box pb={1} px={3}>
@@ -657,7 +659,15 @@ function EntityForm(props: Props): JSX.Element
       else
       {
          return <Box {...wrapperProps}>
-            {renderedWidgetSections[section.widgetName] ?? <Box>Loading {section.label}...</Box>}
+            <SectionHelpContext.Provider value={{
+               helpContents: section.helpContents,
+               roles: sectionHelpRoles,
+               heading: section.label,
+               helpContentKey: `table:${tableMetaData?.name ?? tableName};section:${section.name}`,
+               sectionName: section.name,
+            }}>
+               {renderedWidgetSections[section.widgetName] ?? <Box>Loading {section.label}...</Box>}
+            </SectionHelpContext.Provider>
          </Box>;
       }
    }
@@ -1594,13 +1604,25 @@ function EntityForm(props: Props): JSX.Element
 
    const getSectionHelp = (section: QTableSection) =>
    {
-      const helpRoles = [props.id ? "EDIT_SCREEN" : "INSERT_SCREEN", "WRITE_SCREENS", "ALL_SCREENS"];
-      const formattedHelpContent = <HelpContent helpContents={section.helpContents} roles={helpRoles} helpContentKey={`table:${tableMetaData.name};section:${section.name}`} />;
+      const formattedHelpContent = <HelpContent helpContents={section.helpContents} roles={sectionHelpRoles} helpContentKey={`table:${tableMetaData?.name ?? tableName};section:${section.name}`} />;
 
       return formattedHelpContent && (
          <Box px={"1.5rem"} fontSize={"0.875rem"}>
             {formattedHelpContent}
          </Box>
+      );
+   };
+
+   const getSectionHeaderHelp = (section: QTableSection) =>
+   {
+      return (
+         <HelpTooltipIcon
+            helpContents={section.helpContents}
+            roles={sectionHelpRoles}
+            heading={section.label}
+            helpContentKey={`table:${tableMetaData?.name ?? tableName};section:${section.name}`}
+            dataQqqId={`section-help-${sanitizeId(section.name)}`}
+         />
       );
    };
 
@@ -1762,7 +1784,10 @@ function EntityForm(props: Props): JSX.Element
                                           </Avatar>
                                        </Box>
                                        <Box display="flex" alignItems="center">
-                                          <MDTypography variant="h5" data-qqq-id={`record-${formMode}-title-${tableNameForId}`}>{formTitle}</MDTypography>
+                                          <MDTypography variant="h5" data-qqq-id={`record-${formMode}-title-${tableNameForId}`}>
+                                             {formTitle}
+                                             {t1section && getSectionHeaderHelp(t1section)}
+                                          </MDTypography>
                                        </Box>
                                     </Box>
                                     {t1section && getSectionHelp(t1section)}
