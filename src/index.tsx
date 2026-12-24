@@ -42,6 +42,15 @@ import Client from "qqq/utils/qqq/Client";
 (window as any).React = React;
 (window as any).ReactDOM = ReactDOM;
 
+/////////////////////////////////////////////////////////////////////////////////
+// Log build information for debugging                                        //
+/////////////////////////////////////////////////////////////////////////////////
+console.log("═══════════════════════════════════════════════════════════");
+console.log("📦 QQQ Material Dashboard");
+console.log("🔧 Environment:", process.env.NODE_ENV);
+console.log("📍 Public URL:", process.env.PUBLIC_URL);
+console.log("═══════════════════════════════════════════════════════════");
+
 const qController = Client.getInstance();
 
 if (document.location.search && document.location.search.indexOf("clearAuthenticationMetaDataLocalStorage") > -1)
@@ -95,21 +104,27 @@ authenticationMetaDataPromise.then((authenticationMetaData) =>
    const container = document.getElementById("root");
    const root = createRoot(container);
 
+   /////////////////////////////////////////////////////////////////////////////////
+   // Use PUBLIC_URL env var for basename (set at build time for deployments)    //
+   // For local dev, leave empty or set REACT_APP_BASE_PATH=/admin               //
+   /////////////////////////////////////////////////////////////////////////////////
+   const basename = process.env.REACT_APP_BASE_PATH || process.env.PUBLIC_URL || undefined;
+
    if (authenticationMetaData.type === "AUTH_0")
    {
-      root.render(<BrowserRouter>
+      root.render(<BrowserRouter basename={basename}>
          <Auth0RouterBody />
       </BrowserRouter>);
    }
    else if (authenticationMetaData.type === "OAUTH2")
    {
-      root.render(<BrowserRouter>
+      root.render(<BrowserRouter basename={basename}>
          <OAuth2RouterBody />
       </BrowserRouter>);
    }
    else if (authenticationMetaData.type === "FULLY_ANONYMOUS" || authenticationMetaData.type === "MOCK")
    {
-      root.render(<BrowserRouter>
+      root.render(<BrowserRouter basename={basename}>
          <AnonymousRouterBody />
       </BrowserRouter>);
    }

@@ -35,29 +35,75 @@ module.exports = function (app)
       port = process.env.REACT_APP_PROXY_LOCALHOST_PORT;
    }
 
-   function getRequestHandler()
+   ///////////////////////////////////////////////////////////////////////////////
+   // Get base path from environment variable or default to common paths        //
+   // Set via: REACT_APP_BASE_PATH=/admin npm start                             //
+   ///////////////////////////////////////////////////////////////////////////////
+   const commonBasePaths = [
+      "/admin",
+      "/dashboard",
+      "/app",
+      "" // Root path (no prefix)
+   ];
+
+   // Allow override via environment variable
+   let basePaths = commonBasePaths;
+   if (process.env.REACT_APP_BASE_PATH)
+   {
+      basePaths = [process.env.REACT_APP_BASE_PATH, ""]; // Always include root
+      console.log(`Using custom base path from REACT_APP_BASE_PATH: ${process.env.REACT_APP_BASE_PATH}`);
+   }
+
+   function getRequestHandler(pathPrefix)
    {
       return createProxyMiddleware({
          target: `http://localhost:${port}`,
          changeOrigin: true,
+         pathRewrite: pathPrefix ? {
+            [`^${pathPrefix}`]: pathPrefix // Keep the prefix when forwarding
+         } : undefined
       });
    }
 
-   app.use("/data/*/export/*", getRequestHandler());
-   app.use("/download/*", getRequestHandler());
-   app.use("/metaData/*", getRequestHandler());
-   app.use("/data/*", getRequestHandler());
-   app.use("/possibleValues/*", getRequestHandler());
-   app.use("/possibleValues", getRequestHandler());
-   app.use("/widget/*", getRequestHandler());
-   app.use("/serverInfo", getRequestHandler());
-   app.use("/manageSession", getRequestHandler());
-   app.use("/processes", getRequestHandler());
-   app.use("/reports", getRequestHandler());
-   app.use("/images", getRequestHandler());
-   app.use("/api*", getRequestHandler());
-   app.use("/*api", getRequestHandler());
-   app.use("/qqq/*", getRequestHandler());
-   app.use("/dynamic-qfmd-components/*", getRequestHandler());
-   app.use("/material-dashboard-backend/*", getRequestHandler());
+   ///////////////////////////////////////////////////////////////////////////////
+   // API routes that need to be proxied to the backend                         //
+   ///////////////////////////////////////////////////////////////////////////////
+   const apiRoutes = [
+      "/data/*/export/*",
+      "/download/*",
+      "/metaData/*",
+      "/metaData",
+      "/data/*",
+      "/possibleValues/*",
+      "/possibleValues",
+      "/widget/*",
+      "/serverInfo",
+      "/manageSession",
+      "/processes",
+      "/reports",
+      "/images",
+      "/api*",
+      "/*api",
+      "/qqq/*",
+      "/dynamic-qfmd-components/*",
+      "/material-dashboard-backend/*"
+   ];
+
+   ///////////////////////////////////////////////////////////////////////////////
+   // Register proxy routes for each base path                                  //
+   ///////////////////////////////////////////////////////////////////////////////
+   console.log("Setting up API proxies to http://localhost:" + port);
+   basePaths.forEach(basePath =>
+   {
+      apiRoutes.forEach(route =>
+      {
+         const fullRoute = basePath + route;
+         app.use(fullRoute, getRequestHandler(basePath));
+         if (basePath !== "")
+         {
+            console.log(`  Proxying: ${fullRoute} -> http://localhost:${port}${fullRoute}`);
+         }
+      });
+   });
+   console.log("API proxy setup complete");
 };
